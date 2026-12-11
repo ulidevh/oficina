@@ -1,0 +1,215 @@
+"""Lo que comparten las tres clases de página."""
+import os, shutil, tempfile
+import gi
+gi.require_version('Gtk', '4.0'); gi.require_version('Adw', '1')
+from gi.repository import Adw, Gdk, GLib, GObject, Graphene, Gsk, Gtk, Pango
+
+COLORES = [('Automático', None), ('Gris', '5E5C64'), ('Rojo', 'C01C28'), ('Naranja', 'C64600'), ('Verde', '26A269'), ('Azul', '1A5FB4'), ('Morado', '813D9C')]
+FONDOS = [('Sin color', None), ('Gris', 'DEDDDA'), ('Rojo', 'F9D4D6'), ('Amarillo', 'F9F06B'), ('Verde', 'C6F0D3'), ('Azul', 'CFE3FB'), ('Morado', 'E6D5EE')]
+
+
+def guardar_atomico(ruta, escribir):
+    """Escribe en un archivo temporal de la misma carpeta y lo cambia de lugar al final: si algo falla, el original queda intacto."""
+    real = os.path.realpath(ruta)
+    fd, tmp = tempfile.mkstemp(prefix='.oficina-', suffix=os.path.splitext(real)[1], dir=os.path.dirname(real) or '.')
+    os.close(fd)
+    try:
+        escribir(tmp)
+        if os.path.exists(real): shutil.copymode(real, tmp)
+        else:
+            m = os.umask(0); os.umask(m); os.chmod(tmp, 0o666 & ~m)
+        with open(tmp, 'rb') as f: os.fsync(f.fileno())
+        os.replace(tmp, real)
+    except BaseException:
+        if os.path.exists(tmp): os.unlink(tmp)
+        raise
+
+
+# Color propio de cada programa: (fuerte, texto en claro, texto en oscuro)
+COLOR = {'.docx': ('6C5FC7', '5546B0', 'BDB3FF'), '.xlsx': ('12876F', '0B6B57', '7ADCC3'), '.pptx': ('C4532F', 'A8431F', 'FFB199')}
+def acento(ext): return rgba(COLOR[ext][0])
+
+
+def oscuro(): return Adw.StyleManager.get_default().get_dark()
+
+
+def rgba(h, adaptar=False):
+    """Color hexadecimal -> Gdk.RGBA. Con `adaptar`, aclara los colores de texto que no se leerían en modo oscuro."""
+    c = Gdk.RGBA(); c.parse('#' + h[-6:])
+    if adaptar and oscuro():
+        l = .3 * c.red + .59 * c.green + .11 * c.blue
+        if l < .5:
+            k = .62 - l * .5
+            c.red, c.green, c.blue = (x + (1 - x) * k for x in (c.red, c.green, c.blue))
+    return c
+
+
+class Pagina(Gtk.Box):
+    """Base: modificado, guardar(ruta), deshacer/rehacer, buscar(texto, sentido), formato() -> widget para el menú Aa."""
+    modificado = GObject.Property(type=bool, default=False)
+    ext = nombre = icono = ''
+
+    def __init__(s):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL); s.escala = 1.0
+        s.avisar = lambda t: None            # la ventana lo conecta a sus avisos
+        s.pedir_imagen = s.pedir_enlace = lambda: None
+        s.barra_f = None; s._sinc = 0; s.add_css_class('color-' + s.ext[1:])
+    def con_barra(s, contenido, encima=False, tarjeta=None):
+        """Pone la barra flotante: encima del contenido o en su propio renglón."""
+        s.barra_f = Barra(s); s.herramientas(s.barra_f)
+        if tarjeta: s.append(tarjeta(s.barra_f)); s.append(contenido)
+        elif encima:
+            o = Gtk.Overlay(child=contenido, vexpand=True); s.barra_f.set_valign(Gtk.Align.START); o.add_overlay(s.barra_f); s.append(o)
+        else: s.append(s.barra_f); s.append(contenido)
+        s.sincronizar()
+    def ver_barra(s, v):
+        if s.barra_f: s.barra_f.set_visible(v)
+    def sincronizar(s):
+        if s.barra_f and not s._sinc: s._sinc = GLib.idle_add(s._sincroniza)
+    def _sincroniza(s): s._sinc = 0; s.estado(s.barra_f); return False
+    def riesgos(s): return []
+    def zoom(s, d): pass
+    def limpiar_busqueda(s): pass
+    def tecla(s, accion): return False
+    def confirmar(s): pass                   # termina la edición en curso antes de guardar
+
+
+# ----- piezas del menú de formato -----
+def caja(*hijos, vertical=False, esp=6, **k):
+    b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL if vertical else Gtk.Orientation.HORIZONTAL, spacing=esp, **k)
+    for h in hijos: b.append(h)
+    return b
+
+
+def boton(icono=None, ayuda='', al=None, texto=None, palanca=False, clases=('flat',)):
+    b = (Gtk.ToggleButton if palanca else Gtk.Button)(tooltip_text=ayuda or None)
+    if texto is not None: b.set_child(Gtk.Label(label=texto, use_markup=True))
+    else: b.set_icon_name(icono)
+    for c in clases: b.add_css_class(c)
+    if ayuda: b.update_property([Gtk.AccessibleProperty.LABEL], [ayuda])
+    b.set_focus_on_click(False)
+    if al: b.connect('clicked', lambda *_: al())
+    return b
+
+
+def fila(*botones):
+    b = caja(*botones, esp=3); b.set_homogeneous(True); return b
+
+
+def titulo(t):
+    l = Gtk.Label(label=t, xalign=0); l.add_css_class('caption'); l.add_css_class('dim-label'); return l
+
+
+def paleta(colores, al):
+    b = caja(esp=3); b.set_homogeneous(True)
+    for n, c in colores:
+        x = Gtk.Button(child=Punto(c), tooltip_text=n); x.add_css_class('flat'); x.add_css_class('punto'); x.set_focus_on_click(False)
+        x.update_property([Gtk.AccessibleProperty.LABEL], [n]); x.connect('clicked', lambda _, c=c: al(c)); b.append(x)
+    return b
+
+
+class Punto(Gtk.Widget):
+    def __init__(s, color):
+        super().__init__(width_request=18, height_request=18, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER); s.color = color
+    def do_snapshot(s, sn):
+        r = Gsk.RoundedRect(); r.init_from_rect(Graphene.Rect().init(1, 1, 16, 16), 8)
+        if s.color:
+            sn.push_rounded_clip(r); sn.append_color(rgba(s.color), Graphene.Rect().init(1, 1, 16, 16)); sn.pop()
+        c = s.get_color(); c.alpha = .25 if s.color else .6
+        sn.append_border(r, [1.2] * 4, [c] * 4)
+
+
+TAMANOS = (8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 60, 72)
+# Letras de Office que casi nunca están en Linux -> la instalada que mide igual. El archivo siempre guarda el nombre original.
+EQUIVALE = {'arial': 'Liberation Sans', 'helvetica': 'Liberation Sans', 'times new roman': 'Liberation Serif', 'times': 'Liberation Serif', 'courier new': 'Liberation Mono', 'calibri': 'Carlito', 'cambria': 'Caladea', 'arial narrow': 'Liberation Sans Narrow'}
+LETRAS = ('Arial', 'Times New Roman', 'Courier New', 'Calibri', 'Cambria', 'Adwaita Sans', 'Cantarell', 'DejaVu Sans', 'DejaVu Serif', 'Georgia', 'Noto Sans', 'Noto Serif', 'Verdana')
+
+
+def familia(n, familias):
+    """Letra con la que se puede mostrar `n` en este equipo, o None."""
+    if not n: return None
+    if n.lower() in familias: return n
+    e = EQUIVALE.get(n.lower()); return e if e and e.lower() in familias else None
+
+
+
+class Raya(Gtk.Widget):
+    def __init__(s): super().__init__(width_request=18, height_request=4, halign=Gtk.Align.CENTER); s.color = None
+    def poner(s, c):
+        if c != s.color: s.color = c; s.queue_draw()
+    def do_snapshot(s, sn):
+        c = rgba(s.color) if s.color else s.get_color(); r = Graphene.Rect().init(0, 0, s.get_width(), s.get_height()); sn.append_color(c, r)
+
+
+class Barra(Gtk.ScrolledWindow):
+    """Barra de formato flotante. Guarda sus piezas en .p para que la página las ponga al día."""
+    def __init__(s, pag):
+        super().__init__(vscrollbar_policy=Gtk.PolicyType.NEVER, hscrollbar_policy=Gtk.PolicyType.EXTERNAL, propagate_natural_width=True, propagate_natural_height=True, halign=Gtk.Align.CENTER)
+        s.pag, s.p, s.fuera, s.sobran = pag, {}, set(), (); s.c = caja(esp=2); s.c.add_css_class('flotante'); s.set_child(s.c); s.add_css_class('marco-flotante')
+    def adaptar(s, *sobran):
+        """Ocupa todo el ancho y esconde piezas, en ese orden, cuando no caben."""
+        [s.p[n].set_visible(False) for n in s.fuera]; s.sobran = sobran; s.set_halign(Gtk.Align.FILL); s.set_hexpand(True); s.c.remove_css_class('flotante'); s.c.add_css_class('en-tarjeta'); s.add_css_class('pildora'); s.get_hadjustment().connect('notify::page-size', lambda a, _: GLib.idle_add(s._cabe, priority=GLib.PRIORITY_HIGH)); s.connect('map', lambda *_: GLib.idle_add(s._cabe, priority=GLib.PRIORITY_HIGH))
+    def _cabe(s):
+        w = s.get_width()
+        if w < 2: return False
+        for n, b in s.p.items(): b.set_visible(n not in s.fuera)
+        for n in s.sobran:
+            if s.c.measure(Gtk.Orientation.HORIZONTAL, -1)[1] <= w: break
+            s.p[n].set_visible(False)
+        h, hay, ult = s.c.get_first_child(), False, None            # sin separadores dobles ni sueltos
+        while h:
+            if isinstance(h, Gtk.Separator): h.set_visible(hay); ult, hay = (h if hay else ult), False
+            elif h.get_visible() and not isinstance(h, Gtk.Box): hay = True
+            h = h.get_next_sibling()
+        return False
+    def contexto(s, fuera):
+        """Esconde las piezas que no sirven para lo que está elegido."""
+        if set(fuera) != s.fuera: s.fuera = set(fuera); s._cabe()
+    def separar(s): x = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL); s.c.append(x)
+    def boton(s, n, icono, ayuda, al, palanca=False):
+        b = boton(icono, ayuda, lambda: (al(), s.pag.sincronizar()), palanca=palanca); s.p[n] = b; s.c.append(b); return b
+    def signo(s, n, marcado, ayuda, al):
+        b = boton(None, ayuda, lambda: (al(), s.pag.sincronizar()), marcado); s.p[n] = b; s.c.append(b); return b
+    def menu(s, n, ayuda, armar, icono=None, ancho=0):
+        """Botón con flecha; armar(cerrar) devuelve el contenido al abrirse."""
+        b = Gtk.MenuButton(tooltip_text=ayuda, always_show_arrow=True, focus_on_click=False); b.add_css_class('flat'); b.update_property([Gtk.AccessibleProperty.LABEL], [ayuda])
+        if icono: b.set_icon_name(icono)
+        else: b.l = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END, width_chars=ancho, max_width_chars=ancho); b.set_child(b.l)
+        q = Gtk.Popover(); q.add_css_class('formato'); b.set_popover(q); s.p[n] = b; s.c.append(b)
+        def abre(*_):
+            w = armar(q.popdown)
+            q.set_child(w)
+        q.connect('show', abre); q.connect('closed', lambda *_: (s.pag.enfocar(), s.pag.sincronizar())); return b
+    def tinte(s, n, ayuda, armar, icono):
+        """Menú de color: ícono con una raya del color actual debajo."""
+        b = s.menu(n, ayuda, armar); b.raya = Raya(); b.set_child(caja(Gtk.Image(icon_name=icono), b.raya, vertical=True, esp=0, valign=Gtk.Align.CENTER)); b.set_always_show_arrow(False); return b
+    def texto(s, n, t):
+        if s.p[n].l.get_label() != t: s.p[n].l.set_label(t)
+    def marcar(s, n, on):
+        if s.p[n].get_active() != bool(on): s.p[n].set_active(bool(on))
+
+
+def opciones(pares, elegido, al, cerrar, alto=320):
+    """Lista vertical de [(texto con marcado, valor)]."""
+    c = caja(vertical=True, esp=0)
+    for t, v in pares:
+        b = boton(None, '', lambda v=v: (cerrar(), al(v)), t); b.get_child().set_xalign(0); c.append(b)
+        if v == elegido: b.add_css_class('elegido')
+    return Gtk.ScrolledWindow(child=c, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, propagate_natural_width=True, max_content_height=alto)
+
+
+def menu_letra(familias, actual, al, cerrar):
+    l = [x for x in LETRAS if familia(x, familias)]
+    if actual and actual not in l: l.insert(0, actual)
+    return opciones([('<span font_family="%s">%s</span>' % (GLib.markup_escape_text(familia(x, familias) or 'Sans'), GLib.markup_escape_text(x)), x) for x in l], actual, al, cerrar)
+def menu_tam(actual, al, cerrar): return opciones([(str(t), t) for t in TAMANOS], actual, al, cerrar)
+def menu_zoom(pag, cerrar): return opciones([('%d%%' % z, z) for z in (50, 75, 90, 100, 110, 125, 150, 200, 300)], round(pag.escala * 100), lambda z: pag.zoom((z / 100 - pag.escala) * 10), cerrar)
+
+
+def nota_flotante(padre, zona, nombre, texto, al, cerrar):
+    """Globo para escribir un comentario; al(texto) solo si cambió ('' lo quita)."""
+    p = Gtk.Popover(); p.add_css_class('formato'); p.set_parent(padre); q = Gdk.Rectangle(); q.x, q.y, q.width, q.height = map(int, zona); p.set_pointing_to(q)
+    e = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, left_margin=8, right_margin=8, top_margin=8, bottom_margin=8, accepts_tab=False); e.get_buffer().set_text(texto); e.add_css_class('nota'); sw = Gtk.ScrolledWindow(child=e, width_request=240, height_request=90)
+    def guardar(t): p.popdown(); al(t) if t != texto else None
+    ok = Gtk.Button(label='Guardar', hexpand=True); ok.add_css_class('suggested-action'); ok.connect('clicked', lambda b: guardar(e.get_buffer().get_text(*e.get_buffer().get_bounds(), False).strip()))
+    p.set_child(caja(titulo(nombre), sw, caja(ok, *([boton('oficina-quitar-symbolic', 'Quitar comentario', lambda: guardar(''))] if texto else [])), vertical=True)); p.connect('closed', lambda p: GLib.idle_add(lambda: (p.unparent(), cerrar()) and False)); p.popup(); e.grab_focus(); return p
