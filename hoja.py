@@ -549,6 +549,7 @@ class Hoja(Pagina):
     def confirmar(s):
         if s.barra.has_focus(): return s._de_barra(0)
         return s.r.terminar()
+    def editando(s): return bool(s.r.arrastre or s.barra.has_focus() or s.r.ed.get_visible())
     def enfocar(s): s.r.grab_focus()
     def zoom(s, d): s.escala = 1.0 if d == 0 else min(max(round(s.escala + d * .1, 2), .5), 3); s.r.refrescar(); s.sincronizar()
 

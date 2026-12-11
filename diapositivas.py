@@ -258,6 +258,7 @@ class Pintor:
                 elif n in ('spcBef', 'spcAft', 'lnSpc') and len(h): d[n] = (etree.QName(h[0]).localname, int(h[0].get('val')))
             car(e.find(qn('a:defRPr')))
         for e in s.niveles(f, t, dia, nivel): par(e)
+        if fr is not None and t.color(fr): d['color'] = t.color(fr)          # el estilo de la forma manda sobre el del patrón
         if ppr is not None: par(ppr)
         car(r.find(qn('a:rPr')) if r is not None else p.find(qn('a:endParaRPr')) if p.find(qn('a:r')) is None else None); return d
 
@@ -550,7 +551,7 @@ class Lienzo(Gtk.Widget):
             q = pin.fuente(e, s.marco['k'] * s.geo()[0]); ed.set_left_margin(int(e['marL'] * s.geo()[0]))
             css.load_from_string('textview { font-family: %s; font-size: %.2fpx; font-weight: %d; font-style: %s; color: %s; caret-color: %s; }' % (', '.join(x.strip() if x.strip() in ('Sans', 'Serif') else '"%s"' % x.strip() for x in (q.get_family() or 'Sans').split(',')), q.get_size() / Pango.SCALE, 700 if e.get('b') else 400, 'italic' if e.get('i') else 'normal', c.to_string(), c.to_string())); s.reacomodar(); return False
         s.vestir = vestir; vestir()
-        s.ed.set_justification({'ctr': Gtk.Justification.CENTER, 'r': Gtk.Justification.RIGHT}.get(e['algn'], Gtk.Justification.LEFT)); s.ed.set_parent(s); b.connect('changed', lambda b: s.reacomodar())
+        s.ed.set_justification({'ctr': Gtk.Justification.CENTER, 'r': Gtk.Justification.RIGHT}.get(e['algn'], Gtk.Justification.LEFT)); s.ed.set_parent(s); b.connect('changed', lambda b: (s.reacomodar(), setattr(s.pag, 'modificado', True)))
         k = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE); k.connect('key-pressed', lambda c, k, q, m: (s.terminar(), s.grab_focus(), True)[2] if k == Gdk.KEY_Escape else False); s.ed.add_controller(k)
         if t: b.set_text(t) if not f.text_frame.text.strip() else b.insert(b.get_end_iter(), t)
         b.place_cursor(b.get_end_iter()); s.ed.grab_focus(); s.queue_allocate(); s.queue_draw()
@@ -821,6 +822,7 @@ class Diapositivas(Pagina):
 
     # ----- guardar, buscar, presentar -----
     def confirmar(s): s.lz.terminar()
+    def editando(s): return bool(s.lz.ed or s.lz.arr or s.lz.nuevo)
     def enfocar(s): (s.lz.ed or s.lz).grab_focus()
 
     def guardar(s, ruta):

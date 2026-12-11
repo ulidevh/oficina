@@ -170,7 +170,8 @@ class Texto(Pagina):
         g = Gtk.GestureClick(button=1); g.connect('released', s._clic); s.v.add_controller(g)
         tecla = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE); tecla.connect('key-pressed', s._tecla); s.v.add_controller(tecla)
         s.h.activo = True
-        lg = Gtk.EventControllerLegacy(propagation_phase=Gtk.PropagationPhase.CAPTURE); lg.connect('event', lambda c, e: s._suelta(e)); s.v.add_controller(lg)
+        lg = Gtk.EventControllerLegacy(propagation_phase=Gtk.PropagationPhase.CAPTURE); lg.connect('event', lambda c, _: s._suelta(c.get_current_event()))       # PyGObject entrega vacío el evento de la señal
+        s.v.add_controller(lg)
         d = Gtk.GestureClick(button=3, propagation_phase=Gtk.PropagationPhase.CAPTURE); d.connect('pressed', s._derecho); s.v.add_controller(d)
         ac = Gio.SimpleActionGroup(); s.insert_action_group('orto', ac)
         for n, f in (('cambiar', s._corregir), ('aprender', lambda t: s._aceptar(t, True)), ('ignorar', lambda t: s._aceptar(t, False))): x = Gio.SimpleAction.new(n, GLib.VariantType('s')); x.connect('activate', lambda a, v, f=f: f(v.get_string())); ac.add_action(x)
@@ -380,7 +381,7 @@ class Texto(Pagina):
         s.sincronizar()
 
     def _suelta(s, e):
-        if s.brocha and e.get_event_type() == Gdk.EventType.BUTTON_RELEASE: GLib.idle_add(lambda: s.brocha and s.aplicar_brocha() and False)
+        if s.brocha and e is not None and e.get_event_type() == Gdk.EventType.BUTTON_RELEASE: GLib.idle_add(lambda: s.brocha and s.aplicar_brocha() and False)
         return False
 
     def _lugar(s, i): z = s.v.get_iter_location(i); x, y = s.v.buffer_to_window_coords(Gtk.TextWindowType.WIDGET, z.x, z.y); return x, y, max(z.width, 1), z.height
@@ -483,7 +484,9 @@ class Texto(Pagina):
 
     def _normalizar(s):
         b = s.b; a, z = s.sucio; fin = b.get_end_iter(); u = fin.copy()
-        if not u.backward_char() or u.get_char() != '\n': b.insert(fin, '\n'); z = b.get_char_count()
+        if not u.backward_char() or u.get_char() != '\n': 
+            al_final = b.get_iter_at_mark(b.get_insert()).is_end(); b.insert(fin, '\n'); z = b.get_char_count()
+            if al_final: i = b.get_end_iter(); i.backward_char(); b.place_cursor(i)      # el cursor va antes del salto, no después
         if s.pend and z > a: s.poner(s.pend, a, min(z, b.get_char_count()))
         it = b.get_iter_at_offset(min(a, b.get_char_count() - 1)); it.set_line_offset(0); pos = it.get_offset()
         while True:                                    # objetos copiados sin su contenido
@@ -531,9 +534,9 @@ class Texto(Pagina):
             elif 'pageBreakBefore' in P.clave: s.poner(s.tag('P', cambiar(P.clave, 'p', 'pageBreakBefore')), o, o + 1)
 
     def _marca(s, b, it, m):
-        if m.get_name() != 'insert' or s._guardia: return
-        s.pend = None; s.sincronizar()
-        if it.is_end() and b.get_char_count() > 1 and not b.get_has_selection():       # el último salto es la marca final del párrafo
+        if m.get_name() not in ('insert', 'selection_bound') or s._guardia: return
+        if m.get_name() == 'insert': s.pend = None; s.sincronizar()
+        if it.is_end() and b.get_char_count() and not b.get_has_selection():       # el último salto es la marca final del párrafo
             s._guardia = True; i = it.copy(); i.backward_char(); b.place_cursor(i); s._guardia = False
 
     def accion(s, f):

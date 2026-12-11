@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """Oficina: documentos, hojas y presentaciones con la sencillez del Editor de texto de GNOME."""
-import json, os, shutil, subprocess, sys, tempfile, threading, traceback
+import json, os, shutil, subprocess, sys, tempfile, threading, time, traceback
 AQUI = os.path.dirname(os.path.realpath(__file__)); sys.path[:0] = [AQUI, os.path.join(AQUI, 'lib')]
 from comun import *
 from gi.repository import Gio, GLib, Pango
@@ -92,7 +92,7 @@ class Ventana(Adw.ApplicationWindow):
         s.titulo = Adw.WindowTitle(title='Oficina')
         s.fb = Gtk.ToggleButton(label='Aa', tooltip_text='Mostrar u ocultar la barra de formato (F10)', visible=False, active=app.ajustes().get('barra', True), focus_on_click=False); s.fb.add_css_class('flat'); s.fb.connect('toggled', lambda *_: s._ver_barra())
         m = Gio.Menu(); a, b, c, d = (Gio.Menu() for _ in range(4))
-        a.append('Guardar', 'win.guardar'); a.append('Guardar como…', 'win.guardar-como'); a.append('Exportar a PDF…', 'win.pdf'); a.append('Imprimir…', 'win.imprimir')
+        a.append('Guardar', 'win.guardar'); a.append('Guardar como…', 'win.guardar-como'); a.append('Guardado automático…', 'win.autoguardado'); a.append('Exportar a PDF…', 'win.pdf'); a.append('Imprimir…', 'win.imprimir')
         b.append('Buscar…', 'win.buscar'); b.append('Presentar', 'win.presentar'); b.append('Acercar', 'win.acercar'); b.append('Alejar', 'win.alejar')
         d.append('Atajos de teclado', 'win.atajos'); d.append('Acerca de Oficina', 'win.acerca')
         for x in (a, b, d): m.append_section(None, x)
@@ -110,12 +110,13 @@ class Ventana(Adw.ApplicationWindow):
         s.pila = Gtk.Stack(); s.pila.add_css_class('pagina-fondo'); s.pila.add_named(Adw.StatusPage(title='Empieza algo', description='o arrastra aquí un archivo', child=ini), 'inicio'); s.pila.add_named(s.tabs, 'tabs')
         tb = Adw.ToolbarView(top_bar_style=Adw.ToolbarStyle.FLAT); tb.add_top_bar(barra); tb.add_top_bar(Adw.TabBar(view=s.tabs)); tb.add_top_bar(s.barra_b)
         s.avisos = Adw.ToastOverlay(child=s.pila); tb.set_content(s.avisos); s.set_content(tb)
-        for n, f in {'abrir': s.abrir, 'guardar': s.guardar, 'guardar-como': s.guardar_como, 'pdf': s.pdf, 'imprimir': s.imprimir, 'buscar': s.abrir_busqueda, 'deshacer': lambda: s.pag and s.pag.deshacer(), 'rehacer': lambda: s.pag and s.pag.rehacer(), 'cerrar': s.cerrar_pestana,
+        for n, f in {'abrir': s.abrir, 'guardar': s.guardar, 'guardar-como': s.guardar_como, 'autoguardado': s.tiempo_guardado, 'pdf': s.pdf, 'imprimir': s.imprimir, 'buscar': s.abrir_busqueda, 'deshacer': lambda: s.pag and s.pag.deshacer(), 'rehacer': lambda: s.pag and s.pag.rehacer(), 'cerrar': s.cerrar_pestana,
                      'acercar': lambda: s.pag and s.pag.zoom(1), 'alejar': lambda: s.pag and s.pag.zoom(-1), 'zoom0': lambda: s.pag and s.pag.zoom(0), 'presentar': s.presentar, 'atajos': s.atajos, 'acerca': s.acerca, 'formato': lambda: s.pag and s.fb.set_active(not s.fb.get_active()),
                      'ventana': lambda: s.app.ventana().present(), 'nueva-pestana': lambda: s.nuevo((s.pag.ext if s.pag else '.docx')[1:]), **{'f-' + k: (lambda k=k: s.pag and s.pag.tecla(k)) for k in ('b', 'i', 'u', 'mas', 'menos', 'estilo0', 'estilo1', 'estilo2', 'estilo3')}}.items():
             x = Gio.SimpleAction.new(n, None); x.connect('activate', lambda *_, f=f: f()); s.add_action(x)
         x = Gio.SimpleAction.new('nuevo', GLib.VariantType('s')); x.connect('activate', lambda a, v: s.nuevo(v.get_string())); s.add_action(x)
         t = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY); t.connect('drop', lambda t, v, x, y: [s.abrir_ruta(f.get_path()) for f in v.get_files() if f.get_path()] and True); s.add_controller(t)
+        e = Gtk.EventControllerLegacy(propagation_phase=Gtk.PropagationPhase.CAPTURE); e.connect('event', lambda c, _: s.app.toque(c.get_current_event())); s.add_controller(e)
         s.connect('close-request', s._cerrar_ventana); s._cambio()
 
     # ----- páginas -----
@@ -128,7 +129,7 @@ class Ventana(Adw.ApplicationWindow):
 
     def agregar(s, p, ruta=None, nombre=None):
         p.ruta, p.sello, p.propuesto, p.avisado = ruta, s._sello(ruta), nombre, False; p.avisar = s._avisar_de(p); p.pedir_imagen = lambda: p.get_root().pedir_imagen(); p.pedir_enlace = lambda: p.get_root().pedir_enlace(); p.ver_barra(s.fb.get_active())
-        t = s.tabs.append(p); p.connect('notify::modificado', lambda *_: s._titulos()); s.tabs.set_selected_page(t); s._titulos(); GLib.idle_add(lambda: p.enfocar() and False); return p
+        t = s.tabs.append(p); p._auto = 0; p.pausa = False; p.tardo = 0; p.hora = None; p.connect('notify::modificado', lambda p, _: (p.get_root()._titulos() if isinstance(p.get_root(), Ventana) else None, s.app.programar(p))); s.tabs.set_selected_page(t); s._titulos(); GLib.idle_add(lambda: p.enfocar() and False); return p
 
     @staticmethod
     def _avisar_de(p): return lambda t: p.get_root().avisar(t) if p.get_root() else None
@@ -144,7 +145,7 @@ class Ventana(Adw.ApplicationWindow):
         for t in s.paginas():
             p = t.get_child(); t.set_title(('• ' if p.modificado else '') + s._nombre(p))
         p = s.pag
-        s.titulo.set_title((('• ' if p.modificado else '') + s._nombre(p)) if p else 'Oficina'); s.titulo.set_subtitle(corta(os.path.dirname(p.ruta)) if p and p.ruta else 'Sin guardar' if p else ''); s.set_title(s._nombre(p) if p else 'Oficina')
+        s.titulo.set_title((('• ' if p.modificado else '') + s._nombre(p)) if p else 'Oficina'); s.titulo.set_subtitle(corta(os.path.dirname(p.ruta)) + (' · Guardado a las ' + p.hora if p.hora and not p.modificado else '') if p and p.ruta else 'Sin guardar' if p else ''); s.set_title(s._nombre(p) if p else 'Oficina')
 
     def _cambio(s):
         p = s.pag; s.pila.set_visible_child_name('tabs' if p else 'inicio'); s.fb.set_visible(bool(p)); s._titulos()
@@ -238,8 +239,27 @@ class Ventana(Adw.ApplicationWindow):
         except PermissionError: return s.avisar('No tienes permiso para guardar ahí; usa «Guardar como»')
         except OSError as e: return s.avisar('No se pudo guardar: ' + (e.strerror or str(e)))
         except Exception as e: traceback.print_exc(); return s.avisar('No se pudo guardar (%s). El archivo anterior sigue intacto.' % type(e).__name__)
-        p.ruta, p.sello, p.modificado = ruta, s._sello(ruta), False; s._titulos(); s.app.recordar(ruta)
+        p.ruta, p.sello, p.pausa, p.hora = ruta, s._sello(ruta), False, time.strftime('%H:%M'); p.modificado = False; s._titulos(); s.app.recordar(ruta)
         if al: al()
+
+    def autoguardar(s, p):
+        """Guarda sin preguntar. Si hay algo que decidir, avisa una vez y espera a que se guarde a mano."""
+        def alto(t): p.pausa = True; s.avisar('Guardado automático en pausa en «%s»: %s' % (s._nombre(p), t))
+        if s._sello(p.ruta) != p.sello: return alto('el archivo cambió o se movió. Guárdalo con Ctrl+S')
+        if p.riesgos() and not p.avisado: return alto('tiene contenido que se perdería. Revísalo con Ctrl+S')
+        t = time.monotonic()
+        try: p.guardar(p.ruta)
+        except Exception as e: traceback.print_exc(); return alto(getattr(e, 'strerror', None) or 'no se pudo guardar')
+        p.tardo = time.monotonic() - t; p.sello, p.hora = s._sello(p.ruta), time.strftime('%H:%M'); p.modificado = False
+
+    def tiempo_guardado(s):
+        a = s.app; on, seg = a.auto(); enmin = seg >= 60 and seg % 60 == 0; g = Adw.PreferencesGroup(description='Se guardan solos los archivos que ya tienen nombre. Los nuevos, desde la primera vez que los guardes.')
+        sw = Adw.SwitchRow(title='Guardar automáticamente', active=on); n = Adw.SpinRow.new_with_range(1, 60, 1); n.set_title('Guardar cada'); u = Adw.ComboRow(title='Unidad', model=Gtk.StringList.new(['segundos', 'minutos']))
+        def limites(): m = u.get_selected() == 1; x = n.get_adjustment(); x.set_lower(1 if m else 5); x.set_upper(60 if m else 300); x.set_step_increment(1 if m else 5)
+        def cambia(*_): limites(); n.set_sensitive(sw.get_active()); u.set_sensitive(sw.get_active()); a.poner_auto(sw.get_active(), int(n.get_value()) * (60 if u.get_selected() else 1))
+        u.set_selected(1 if enmin else 0); limites(); n.set_value(seg // 60 if enmin else seg); n.set_sensitive(on); u.set_sensitive(on); sw.connect('notify::active', cambia); n.connect('notify::value', cambia); u.connect('notify::selected', cambia)
+        for x in (sw, n, u): g.add(x)
+        p = Adw.PreferencesPage(); p.add(g); d = Adw.PreferencesDialog(title='Guardado automático', content_width=420, content_height=340); d.add(p); d.filas = sw, n, u; d.present(s); return d
 
     def _elegir(s, nombre, ext, al, p):
         d = Gtk.FileDialog(title='Guardar como', initial_name=nombre)
@@ -369,6 +389,40 @@ class App(Adw.Application):
     def do_open(s, fs, n, h):
         w = s.get_active_window(); w = w if isinstance(w, Ventana) else s.ventana(); w.present()
         for f in fs: w.abrir_ruta(f.get_path())
+
+    # ----- guardado automático -----
+    ultimo = 0
+    def toque(s, e):
+        if e is not None and e.get_event_type() in (Gdk.EventType.KEY_PRESS, Gdk.EventType.BUTTON_PRESS): s.ultimo = time.monotonic()
+        return False
+
+    def auto(s):
+        """(activo, segundos)"""
+        d = s.ajustes()
+        try: return bool(d.get('auto', True)), min(max(int(d.get('auto_seg', 30)), 5), 3600)
+        except (TypeError, ValueError): return True, 30
+
+    def poner_auto(s, on, seg):
+        s.ajustes(auto=on, auto_seg=seg)
+        for w in s.get_windows():
+            for t in w.paginas() if isinstance(w, Ventana) else ():
+                p = t.get_child()
+                if p._auto: GLib.source_remove(p._auto); p._auto = 0
+                s.programar(p)
+
+    def programar(s, p):
+        """Cuenta el tiempo desde el primer cambio sin guardar."""
+        on, seg = s.auto() if p.modificado and not p._auto and not p.pausa and p.ruta else (False, 0)
+        if on: p._vence = time.monotonic() + seg; p._auto = GLib.timeout_add(seg * 1000, s._toca, p)
+
+    def _toca(s, p):
+        p._auto = 0; v = p.get_root()
+        if not isinstance(v, Ventana) or not p.modificado or not p.ruta or p.pausa: return False
+        ahora = time.monotonic(); quieto = ahora - s.ultimo; pausa = 5 if p.tardo > .7 else 1.2
+        if p.editando() and p.ext == '.pptx' and quieto > 10: p.confirmar()          # texto de diapositiva abierto y olvidado
+        if p.editando() or quieto < pausa and ahora - p._vence < 60: p._auto = GLib.timeout_add(1000, s._toca, p)      # espera una pausa al escribir
+        else: v.autoguardar(p)
+        return False
 
     def ajustes(s, **k):
         f = os.path.join(DATOS, 'ajustes.json')

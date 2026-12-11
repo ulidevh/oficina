@@ -71,6 +71,7 @@ class Pagina(Gtk.Box):
     def zoom(s, d): pass
     def limpiar_busqueda(s): pass
     def tecla(s, accion): return False
+    def editando(s): return False            # hay algo a medio escribir o arrastrar
     def confirmar(s): pass                   # termina la edición en curso antes de guardar
 
 

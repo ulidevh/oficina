@@ -1,17 +1,175 @@
 # Oficina
 
-Documentos (`.docx`), hojas (`.xlsx`) y presentaciones (`.pptx`) con la sencillez del Editor de texto de GNOME. Python + GTK4/libadwaita.
+Editor minimalista de **Word** (`.docx`), **Excel** (`.xlsx`) y **PowerPoint** (`.pptx`) para GNOME. Abre y guarda los archivos de Office directamente, sin convertirlos a otro formato.
 
-    ./instalar.sh            # instala para tu usuario, sin sudo
-    ./instalar.sh --quitar
-    python3 oficina.py       # sin instalar
+Hecho con Python, GTK 4 y libadwaita.
 
-Pruebas: `python3 -m unittest discover -s pruebas -p 'prueba_[dfl]*.py'` y `python3 pruebas/prueba_ventana.py CARPETA` (guarda capturas).
+| Documentos | Hojas de cálculo |
+|---|---|
+| ![Documento](docs/word.png) | ![Hoja de cálculo](docs/excel.png) |
 
-- `documento.py`, `libro.py`, `formulas.py`: modelos, sin GTK. `texto.py`, `hoja.py`, `diapositivas.py`: páginas. `oficina.py`: ventana.
-- En Word, los párrafos sin editar se guardan tal como venían; lo que no se entiende se ve como etiqueta gris y se conserva.
-- En Excel, openpyxl no conserva formas, minigráficos, segmentaciones ni controles: la app avisa antes de guardar.
+| Presentaciones | Guardado automático |
+|---|---|
+| ![Presentación](docs/powerpoint.png) | ![Guardado automático](docs/guardado.png) |
 
-Íconos: [Material Symbols](https://fonts.google.com/icons) (Apache 2.0, ver `iconos/LICENCIA-MATERIAL.txt`); se regeneran con `herramientas/generar-iconos.py`. Gráficas: `graficas.py`.
+## Contenido
 
-Colores de cada programa: `COLOR` en `comun.py`. Reglas: `regla.py`. Ortografía: `ortografia.py`. Temas, transiciones y comentarios de PowerPoint: `laminas.py`.
+- [Instalar](#instalar)
+- [Qué puede hacer](#qué-puede-hacer)
+- [Guardado automático](#guardado-automático)
+- [Atajos de teclado](#atajos-de-teclado)
+- [Límites conocidos](#límites-conocidos)
+- [Dónde guarda sus datos](#dónde-guarda-sus-datos)
+- [Desarrollo](#desarrollo)
+- [Créditos](#créditos)
+
+## Instalar
+
+Probado en **Debian 13** con GNOME (GTK 4.18, libadwaita 1.7, Python 3.13).
+
+1. Instala lo que necesita del sistema:
+
+   ```sh
+   sudo apt install git python3-gi gir1.2-gtk-4.0 gir1.2-adw-1
+   ```
+
+2. Instala [uv](https://docs.astral.sh/uv/getting-started/installation/), que baja las librerías de Python.
+
+3. Descarga e instala la app. No usa `sudo`: queda solo para tu usuario.
+
+   ```sh
+   git clone https://github.com/ulidevh/oficina.git
+   cd oficina
+   ./instalar.sh
+   ```
+
+Después búscala como **Oficina** en las aplicaciones.
+
+### Opcional
+
+| Paquete | Para qué |
+|---|---|
+| `hunspell-es` | Revisar la ortografía en español |
+| `fonts-liberation` | Ver Arial, Times New Roman y Courier New con sus medidas correctas |
+| `libreoffice-writer`, `libreoffice-calc` | Exportar a PDF e imprimir documentos y hojas; abrir `.doc`, `.odt`, `.rtf`, `.xls`, `.ods` y `.csv` |
+
+Las presentaciones se exportan a PDF sin LibreOffice.
+
+### Actualizar y quitar
+
+```sh
+git pull && ./instalar.sh     # actualizar; cierra y vuelve a abrir la app
+./instalar.sh --quitar        # quitar; tus archivos no cambian
+```
+
+## Qué puede hacer
+
+**En los tres:** pestañas, deshacer y rehacer, buscar, zoom, copiar formato, comentarios, imprimir, exportar a PDF y modo oscuro. Si la ventana es angosta, la barra esconde algunos botones; casi todos siguen en el menú **⋮**.
+
+### Documentos
+
+- Estilos de título, letra, tamaño, color, resaltado, alineación, interlineado y sangrías.
+- Reglas en centímetros; las marcas de la regla horizontal mueven las sangrías del párrafo.
+- Listas con puntos, numeradas y de tareas con casillas.
+- Tablas, imágenes, enlaces y saltos de página.
+- Esquema lateral con los títulos del documento.
+- Ortografía con sugerencias al hacer clic derecho.
+- Modo «Solo ver».
+
+### Hojas de cálculo
+
+- 96 funciones, en español o en inglés: `=SUMA(A1:A9)` y `=SUM(A1:A9)` dan lo mismo. Incluye `SI`, `BUSCARV`, `BUSCARX`, `SUMAR.SI.CONJUNTO`, `INDICE`, `COINCIDIR`, fechas, texto y finanzas.
+- Gráficas de barras, líneas y pastel.
+- Filtros, orden, formato de tabla, unir celdas, fijar filas y columnas, varias hojas.
+- Formatos de moneda, porcentaje, fecha y decimales; bordes, relleno y texto girado.
+
+### Presentaciones
+
+- Cuadros de texto, 12 formas, líneas, flechas e imágenes.
+- Diseños, fondos y seis temas: Claro, Noche, Lavanda, Menta, Durazno y Arena.
+- Transiciones: desvanecer, empujar, barrido y cubrir.
+- Modo presentar a pantalla completa.
+
+## Guardado automático
+
+Viene activado, cada **30 segundos**. Se cambia en **☰ → Guardado automático…**, entre 5 segundos y 60 minutos, o se apaga.
+
+- El tiempo cuenta desde el primer cambio sin guardar, y espera una pausa para no interrumpirte.
+- Un archivo nuevo se guarda solo a partir de la primera vez que le pones nombre.
+- Se detiene y te avisa si otro programa cambió el archivo, o si al guardar se perdería contenido.
+
+Al guardar, la app escribe primero en un archivo temporal y lo cambia de lugar al final. Si algo falla, el original queda intacto.
+
+## Atajos de teclado
+
+| Atajo | Acción |
+|---|---|
+| `Ctrl+O` · `Ctrl+S` · `Ctrl+Shift+S` | Abrir · Guardar · Guardar como |
+| `Ctrl+T` · `Ctrl+N` · `Ctrl+W` | Pestaña nueva · Ventana nueva · Cerrar pestaña |
+| `Ctrl+Z` · `Ctrl+Shift+Z` | Deshacer · Rehacer |
+| `Ctrl+F` · `Ctrl+P` | Buscar · Imprimir |
+| `Ctrl+B` · `Ctrl+I` · `Ctrl+U` | Negrita · Cursiva · Subrayado |
+| `Ctrl+]` · `Ctrl+[` | Letra más grande · más chica |
+| `Ctrl++` · `Ctrl+-` · `Ctrl+0` | Acercar · Alejar · Zoom normal |
+| `F10` | Mostrar u ocultar la barra |
+| `Ctrl+Alt+0` a `3` | Documento: texto normal o título 1 a 3 |
+| `F2` · `Ctrl+D` | Hoja: editar celda · rellenar hacia abajo |
+| `F5` | Presentar |
+| `Mayús` al dibujar | Presentación: cuadrado, círculo o línea recta |
+
+## Límites conocidos
+
+Guarda una copia antes de editar un archivo importante o con mucho formato.
+
+- **Documentos:** se ven como una sola hoja continua; los cortes de página aparecen al imprimir o exportar. Lo que la app no sabe editar (notas al pie, ecuaciones, cuadros de texto) se muestra como etiqueta gris y se conserva. La ortografía no revisa las tablas.
+- **Hojas:** no se conservan formas, minigráficos, segmentaciones ni controles. La app avisa antes de guardar. No ejecuta macros.
+- **Presentaciones:** no se han verificado en PowerPoint. No reproduce animaciones, audio ni video. Las gráficas se ven como un recuadro. El PDF lleva cada diapositiva como imagen, así que su texto no se puede seleccionar.
+- **Letras:** Arial, Times New Roman y Courier New se muestran con las Liberation si no están instaladas. El archivo conserva el nombre original.
+
+## Dónde guarda sus datos
+
+| Ruta | Contenido |
+|---|---|
+| `~/.local/share/oficina/app` | La app |
+| `~/.local/share/oficina/ajustes.json` | Barra visible y guardado automático |
+| `~/.local/share/oficina/recientes.json` | Archivos recientes |
+
+La app no se conecta a internet ni envía datos. Solo abre el navegador si haces clic en un enlace.
+
+## Desarrollo
+
+Con las librerías ya bajadas en `lib/` (lo hace `./instalar.sh`), se puede correr sin instalar:
+
+```sh
+python3 oficina.py [archivo]
+```
+
+| Archivo | Qué hace |
+|---|---|
+| `oficina.py` | Ventana, pestañas, abrir, guardar, guardado automático y estilos |
+| `comun.py` | Clase base de las páginas, barra de herramientas, letras y colores de cada programa (`COLOR`) |
+| `texto.py` · `documento.py` | Documentos: interfaz · lectura y escritura |
+| `hoja.py` · `libro.py` | Hojas: interfaz · lectura y escritura |
+| `formulas.py` · `graficas.py` | Cálculo de fórmulas · gráficas |
+| `diapositivas.py` · `laminas.py` | Presentaciones: interfaz y dibujo · temas, transiciones, comentarios y diseños |
+| `regla.py` · `ortografia.py` | Reglas en centímetros · revisión ortográfica |
+| `herramientas/` | Regenerar los íconos y las capturas de este README |
+
+### Pruebas
+
+```sh
+python3 -m unittest discover -s pruebas -p 'prueba_[dfl]*.py'    # lectura, escritura y fórmulas
+python3 pruebas/prueba_ventana.py /tmp/capturas                  # usa la app completa y guarda capturas
+```
+
+La segunda abre ventanas. Para que no aparezcan en tu escritorio (requiere `libgtk-4-bin`):
+
+```sh
+gtk4-broadwayd :7 &
+GDK_BACKEND=broadway BROADWAY_DISPLAY=:7 python3 pruebas/prueba_ventana.py /tmp/capturas
+```
+
+## Créditos
+
+- [python-docx](https://github.com/python-openxml/python-docx), [openpyxl](https://openpyxl.readthedocs.io) y [python-pptx](https://github.com/scanny/python-pptx) para leer y escribir los archivos.
+- Íconos: [Material Symbols](https://fonts.google.com/icons) de Google, con licencia Apache 2.0 (`iconos/LICENCIA-MATERIAL.txt`).

@@ -48,6 +48,21 @@ def texto(v):
     assert v.pag.buscar('SITIO') and not v.pag.buscar('zzz'); m = v.pag.barra_f.p['estilo']; m.popup(); yield; yield; captura(m.get_popover(), '3-formato-texto'); m.popdown(); yield
 
 
+def teclear(v):
+    """Escribe como el teclado, con el cursor donde lo deja un clic."""
+    F = Gtk.MovementStep.BUFFER_ENDS
+    def pon(p, t):
+        for c in t: p.b.begin_user_action(); p.b.delete_selection(True, True); p.b.insert_interactive_at_cursor(c, -1, True); p.b.end_user_action()      # igual que GtkTextView
+    def lee(p): return [l.texto for l in p.lineas()]
+    v.nuevo('docx'); yield; p = v.pag; b = p.b; b.place_cursor(b.get_end_iter()); pon(p, 'hola que tal'); assert lee(p) == ['hola que tal'], lee(p)
+    pon(p, '\n'); pon(p, 'dos'); p.v.emit('move-cursor', F, 1, False); pon(p, ' mas'); assert lee(p) == ['hola que tal', 'dos mas'], lee(p)
+    p.v.emit('select-all', True); pon(p, 'todo nuevo'); assert lee(p) == ['todo nuevo'], lee(p); p.v.emit('select-all', True); p.v.emit('backspace'); pon(p, 'otra vez'); assert lee(p) == ['otra vez'], lee(p)
+    for _ in range(20): p.v.emit('backspace')
+    b.select_range(b.get_end_iter(), b.get_start_iter()); b.place_cursor(b.get_end_iter()); pon(p, 'fin'); assert lee(p) == ['fin'], lee(p); assert p._actual()[1].get('fuente') == 'Arial'
+    while p.deshacer(): pass
+    pon(p, 'tras deshacer'); assert lee(p) == ['tras deshacer'], lee(p); p.modificado = False; v.tabs.close_page(v.tabs.get_selected_page()); yield
+
+
 def word(v):
     import docx, documento as D, regla
     v.set_default_size(1500, 760); v.nuevo('docx'); yield; p = v.pag; b = p.b
@@ -154,13 +169,31 @@ def herramientas(v):
     v.set_default_size(920, 720); yield
 
 
+def autoguardado(v):
+    import docx, openpyxl
+    def espera(t):
+        f = time.time() + t
+        while time.time() < f: GLib.MainContext.default().iteration(False)
+    a = v.app; d = v.tiempo_guardado(); yield; yield; captura(v, '7z-tiempo'); sw, n, u = d.filas; assert a.auto() == (True, 30); u.set_selected(1); n.set_value(2); assert a.auto() == (True, 120), a.auto(); u.set_selected(0); n.set_value(5); assert a.auto() == (True, 5), a.auto(); d.close(); yield
+    v.nuevo('docx'); p = v.pag; f = os.path.join(tmp, 'auto.docx'); v._escribir(p, f); w = lambda t: (p.b.begin_user_action(), p.b.insert_at_cursor(t), p.b.end_user_action()); leer = lambda: docx.Document(f).paragraphs[0].text
+    w('uno'); espera(3); assert leer() == '' and p.modificado; espera(3); assert leer() == 'uno' and not p.modificado, leer(); assert 'Guardado a las' in v.titulo.get_subtitle(); captura(v, '7y-guardado')
+    w(' dos'); a.ultimo = time.monotonic() + 6; espera(6); assert leer() == 'uno', 'no esperó la pausa'; espera(5); assert leer() == 'uno dos', leer()
+    docx.Document(f).save(f); os.utime(f, (1, 1)); w(' tres'); espera(6); assert p.pausa and leer() == 'uno dos', 'pisó un archivo ajeno'; v._escribir(p, f); assert not p.pausa and leer() == 'uno dos tres'
+    a.poner_auto(False, 5); w(' no'); espera(6); assert leer() == 'uno dos tres'; a.poner_auto(True, 5); espera(6); assert leer() == 'uno dos tres no'
+    v.nuevo('xlsx'); q = v.pag; g = os.path.join(tmp, 'auto.xlsx'); v._escribir(q, g); q.escribir((1, 1), '5'); q.r.ir(2, 1); q.r.editar('a medias'); espera(7); assert q.r.ed.get_visible() and q.modificado; q.r.terminar(); espera(3); x = openpyxl.load_workbook(g).active; assert x['A1'].value == 5 and x['A2'].value == 'a medias'
+    v.nuevo('docx'); z = v.pag; z.b.begin_user_action(); z.b.insert_at_cursor('sin nombre'); z.b.end_user_action(); assert not z._auto; a.poner_auto(True, 30)
+    for t in v.paginas():
+        if t.get_child() in (p, q, z): t.get_child().modificado = False; v.tabs.close_page(t)
+    yield
+
+
 def P_ancla(*a):
     import graficas; return graficas.ancla(*a)
 
 
 def pasos(v):
     yield; captura(v, '0-inicio')
-    partes = [texto, word, hoja, herramientas] + [diapositivas, laminas]
+    partes = [teclear, texto, word, hoja, herramientas] + [diapositivas, laminas, autoguardado]
     for f in partes: yield from f(v)
     Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK); yield
     for i, t in enumerate(v.paginas()): v.tabs.set_selected_page(t); yield; yield; captura(v, '9-oscuro-%d' % i)
