@@ -37,12 +37,16 @@ jobs:
       - name: Abrir la app instalada con un documento
         run: |
           PYTHONPATH=lib "$PY" -c "import docx; d = docx.Document(); d.add_paragraph('Hola desde Mac'); d.save('/tmp/hola.docx')"
-          open -a "$HOME/Applications/Oficina.app" /tmp/hola.docx; sleep 15
-          mkdir -p capturas; screencapture -x capturas/escritorio.png || true
-          pgrep -fl Oficina.app
+          mkdir -p capturas
+          open -a "$HOME/Applications/Oficina.app" --stdout "$PWD/capturas/salida.txt" --stderr "$PWD/capturas/errores.txt" /tmp/hola.docx; sleep 15
+          screencapture -x capturas/escritorio.png || true
+          echo "--- salida"; cat capturas/salida.txt capturas/errores.txt || true
+          echo "--- cierres"; for f in "$HOME"/Library/Logs/DiagnosticReports/*.ips; do [ -e "$f" ] && cp "$f" capturas/ && head -c 6000 "$f"; done
+          echo "--- procesos"; pgrep -fl Oficina || { echo "la app no sigue abierta"; exit 1; }
           find "$HOME/.local/share/oficina" "$HOME/Library/Application Support/oficina" -name recientes.json -exec grep hola.docx {} + 2>/dev/null | grep -q hola || { echo "el Finder no entregó el archivo"; exit 1; }
           pkill -f Oficina.app
       - name: App completa
+        if: ${{ !cancelled() }}
         run: |
           "$PY" pruebas/prueba_ventana.py capturas & p=$!
           ( sleep 400; kill $p 2>/dev/null ) & wait $p
