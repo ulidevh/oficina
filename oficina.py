@@ -18,6 +18,10 @@ CSS = '''
 .tabla textview.celda > text { background: transparent; }
 .tabla .celda:focus-within { box-shadow: inset 0 0 0 2px var(--accent-color); }
 .tabla .fija { padding: 5px 7px; }
+.tabla .rica { font-size: 1px; }
+.tabla .celda.elegida { box-shadow: inset 0 0 0 200px alpha(var(--accent-bg-color), .2); }
+.tabla .celda.elegida:focus-within { box-shadow: inset 0 0 0 2px var(--accent-color), inset 0 0 0 200px alpha(var(--accent-bg-color), .2); }
+.tabla.sin-borde, .tabla.sin-borde .celda { border-color: alpha(currentColor,.08); border-style: dashed; }
 .barra-formula { padding: 6px 12px; border-bottom: 1px solid alpha(currentColor,.1); }
 .pie { padding: 3px 12px 3px 6px; border-top: 1px solid alpha(currentColor,.1); }
 .pie button.hoja { padding: 2px 10px; min-height: 22px; font-weight: normal; }
@@ -106,8 +110,12 @@ class Ventana(Adw.ApplicationWindow):
         s.tabs = Adw.TabView(); s.tabs.connect('close-page', s._cerrar_pagina); s.tabs.connect('notify::selected-page', lambda *_: s._cambio()); s.tabs.connect('create-window', lambda v: s.app.ventana().tabs)
         s.busca = Gtk.SearchEntry(hexpand=True, placeholder_text='Buscar'); s.busca.connect('search-changed', lambda e: s._buscar(0)); s.busca.connect('activate', lambda e: s._buscar(1)); s.busca.connect('next-match', lambda e: s._buscar(1)); s.busca.connect('previous-match', lambda e: s._buscar(-1))
         s.busca.connect('stop-search', lambda e: s.barra_b.set_search_mode(False))
-        s.barra_b = Gtk.SearchBar(child=Adw.Clamp(child=caja(s.busca, boton('oficina-subir-symbolic', 'Anterior', lambda: s._buscar(-1)), boton('oficina-bajar-symbolic', 'Siguiente', lambda: s._buscar(1))), maximum_size=420))
-        s.barra_b.connect('notify::search-mode-enabled', lambda *_: None if s.barra_b.get_search_mode() or not s.pag else s.pag.enfocar())
+        s.cuenta = Gtk.Label(css_classes=['dim-label', 'numeric']); s.mayus = Gtk.ToggleButton(label='Aa', tooltip_text='Distinguir mayúsculas', css_classes=['flat'], visible=False); s.palabra = Gtk.ToggleButton(label='“ ”', tooltip_text='Solo palabras completas', css_classes=['flat'], visible=False)
+        s.cambia = Gtk.Entry(hexpand=True, placeholder_text='Reemplazar con'); s.cambia.connect('activate', lambda *_: s._reemplazar(False)); uno, todos = Gtk.Button(label='Reemplazar'), Gtk.Button(label='Todos'); uno.connect('clicked', lambda *_: s._reemplazar(False)); todos.connect('clicked', lambda *_: s._reemplazar(True))
+        s.fila_r = caja(s.cambia, uno, todos, visible=False); s.ver_r = boton('oficina-reemplazar-symbolic', 'Reemplazar (Ctrl+H)', palanca=True); s.ver_r.connect('toggled', lambda b: s.fila_r.set_visible(b.get_active()))
+        for b_ in (s.mayus, s.palabra): b_.connect('toggled', lambda *_: s._buscar(0))
+        s.barra_b = Gtk.SearchBar(child=Adw.Clamp(child=caja(caja(s.busca, s.cuenta, s.mayus, s.palabra, boton('oficina-subir-symbolic', 'Anterior', lambda: s._buscar(-1)), boton('oficina-bajar-symbolic', 'Siguiente', lambda: s._buscar(1)), s.ver_r), s.fila_r, vertical=True), maximum_size=520))
+        s.barra_b.connect('notify::search-mode-enabled', lambda *_: None if s.barra_b.get_search_mode() or not s.pag else (s.pag.limpiar_busqueda(), s.pag.enfocar()))
         ini = caja(vertical=True, esp=10, halign=Gtk.Align.CENTER)
         for t, ic, e in (('Documento', 'oficina-documento-symbolic', 'docx'), ('Hoja de cálculo', 'oficina-hoja-symbolic', 'xlsx'), ('Presentación', 'oficina-presentar-symbolic', 'pptx')):
             b_ = Gtk.Button(child=Adw.ButtonContent(icon_name=ic, label=t, halign=Gtk.Align.START), action_name='win.nuevo', action_target=GLib.Variant('s', e), width_request=220); b_.add_css_class('flat'); b_.add_css_class('inicio-app'); b_.add_css_class('color-' + e); ini.append(b_)
@@ -119,7 +127,7 @@ class Ventana(Adw.ApplicationWindow):
                      'ventana': lambda: s.app.ventana().present(), 'nueva-pestana': lambda: s.nuevo((s.pag.ext if s.pag else '.docx')[1:]), **{'f-' + k: (lambda k=k: s.pag and s.pag.tecla(k)) for k in ('b', 'i', 'u', 'mas', 'menos', 'estilo0', 'estilo1', 'estilo2', 'estilo3')}}.items():
             x = Gio.SimpleAction.new(n, None); x.connect('activate', lambda *_, f=f: f()); s.add_action(x)
         x = Gio.SimpleAction.new('nuevo', GLib.VariantType('s')); x.connect('activate', lambda a, v: s.nuevo(v.get_string())); s.add_action(x)
-        t = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY); t.connect('drop', lambda t, v, x, y: [s.abrir_ruta(f.get_path()) for f in v.get_files() if f.get_path()] and True); s.add_controller(t)
+        t = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY); t.connect('drop', lambda t, v, x, y: s.soltar([f.get_path() for f in v.get_files()])); s.add_controller(t)
         e = Gtk.EventControllerLegacy(propagation_phase=Gtk.PropagationPhase.CAPTURE); e.connect('event', lambda c, _: s.app.toque(c.get_current_event())); s.add_controller(e)
         s.connect('close-request', s._cerrar_ventana); s._cambio()
 
@@ -349,27 +357,59 @@ class Ventana(Adw.ApplicationWindow):
 
     # ----- varios -----
     def _buscar(s, d):
-        if not s.pag or not s.barra_b.get_search_mode(): return
-        r = s.pag.buscar(s.busca.get_text(), d); (s.busca.add_css_class if r is False else s.busca.remove_css_class)('error')
+        p = s.pag
+        if not p or not s.barra_b.get_search_mode(): return
+        if hasattr(p, 'busca_op'): p.busca_op = {'mayus': s.mayus.get_active(), 'palabra': s.palabra.get_active()}
+        r = p.buscar(s.busca.get_text(), d); (s.busca.add_css_class if r is False else s.busca.remove_css_class)('error'); c = getattr(p, 'cuantos', None); s.cuenta.set_label('%d de %d' % c if c and s.busca.get_text() else '')
 
-    def abrir_busqueda(s): s.barra_b.set_search_mode(True); s.busca.grab_focus(); s.busca.select_region(0, -1)
+    def _reemplazar(s, todo):
+        n = s.pag.reemplazar(s.busca.get_text(), s.cambia.get_text(), todo); s._buscar(0)
+        if todo: s.avisar('1 cambio hecho' if n == 1 else '%d cambios hechos' % n)
+
+    def abrir_busqueda(s, reemplazar=False):
+        si = hasattr(s.pag, 'reemplazar'); [w.set_visible(si) for w in (s.ver_r, s.mayus, s.palabra)]; s.ver_r.set_active(si and (reemplazar or s.ver_r.get_active() and s.barra_b.get_search_mode())); s.cuenta.set_label(''); s.barra_b.set_search_mode(True); s.busca.grab_focus(); s.busca.select_region(0, -1)
 
     def _ver_barra(s):
         v = s.fb.get_active(); s.app.ajustes(barra=v)
         for t in s.paginas(): t.get_child().ver_barra(v)
         if s.pag: s.pag.enfocar()
 
-    def pedir_imagen(s):
-        p = s.pag; d = Gtk.FileDialog(title='Insertar imagen'); f = Gtk.FileFilter(name='Imágenes'); [f.add_suffix(x) for x in ('png', 'jpg', 'jpeg', 'gif', 'bmp', 'tif', 'tiff')]; l = Gio.ListStore.new(Gtk.FileFilter); l.append(f); d.set_filters(l)
+    def pedir_imagen(s, al=None, titulo='Insertar imagen'):
+        p = s.pag; d = Gtk.FileDialog(title=titulo); f = Gtk.FileFilter(name='Imágenes'); [f.add_suffix(x) for x in ('png', 'jpg', 'jpeg', 'gif', 'bmp', 'tif', 'tiff')]; l = Gio.ListStore.new(Gtk.FileFilter); l.append(f); d.set_filters(l)
         def listo(d, r):
             try: f = d.open_finish(r).get_path()
             except GLib.Error: return
-            if f: p.insertar_imagen(f)
+            if f: (al or p.insertar_imagen)(f)
         d.open(s, None, listo)
 
     def pedir_enlace(s):
-        p = s.pag; e = Gtk.Entry(placeholder_text='https://', activates_default=True, input_purpose=Gtk.InputPurpose.URL); d = Adw.AlertDialog(heading='Poner enlace', extra_child=e); d.add_response('no', 'Cancelar'); d.add_response('si', 'Poner'); d.set_default_response('si'); d.set_close_response('no'); d.set_response_appearance('si', Adw.ResponseAppearance.SUGGESTED)
+        p = s.pag
+        if hasattr(p, 'dialogo_enlace'): return p.dialogo_enlace()
+        e = Gtk.Entry(placeholder_text='https://', activates_default=True, input_purpose=Gtk.InputPurpose.URL); d = Adw.AlertDialog(heading='Poner enlace', extra_child=e); d.add_response('no', 'Cancelar'); d.add_response('si', 'Poner'); d.set_default_response('si'); d.set_close_response('no'); d.set_response_appearance('si', Adw.ResponseAppearance.SUGGESTED)
         d.connect('response', lambda d, r: p.enlace(e.get_text().strip()) if r == 'si' and e.get_text().strip() else None); d.present(s); e.grab_focus()
+
+    def exportar(s, e):
+        """Guarda una copia en otro formato con LibreOffice, sin cambiar el documento abierto."""
+        p = s.pag; p.confirmar(); b = os.path.splitext(s._nombre(p))[0]
+        def al(destino):
+            t = tempfile.mkdtemp(prefix='oficina-'); f = os.path.join(t, 'doc' + p.ext)
+            def fin(r):
+                try:
+                    if r: guardar_atomico(destino, lambda x: shutil.copyfile(r, x))
+                    s.avisar('Copia guardada en «%s»' % os.path.basename(destino) if r else 'No se pudo exportar')
+                except OSError as x: s.avisar('No se pudo guardar: ' + (x.strerror or str(x)))
+                finally: shutil.rmtree(t, ignore_errors=True)
+            try: p.guardar(f)
+            except Exception: traceback.print_exc(); return fin(None)
+            s.avisar('Exportando…'); s._lo(f, e, fin)
+        s._elegir(b + '.' + e, '.' + e, al, p)
+
+    def soltar(s, rutas):
+        """Archivos arrastrados a la ventana: las imágenes entran al documento abierto; lo demás se abre."""
+        for r in rutas:
+            if r and os.path.splitext(r)[1].lower() in ('.png', '.jpg', '.jpeg', '.gif', '.bmp', '.tif', '.tiff') and s.pag and hasattr(s.pag, 'insertar_imagen'): s.pag.insertar_imagen(r)
+            elif r: s.abrir_ruta(r)
+        return True
 
     def presentar(s):
         if s.pag and s.pag.ext == '.pptx': s.pag.confirmar(); s.pag.presentar()
@@ -377,7 +417,7 @@ class Ventana(Adw.ApplicationWindow):
     def atajos(s):
         g = Gtk.Grid(column_spacing=24, row_spacing=8, margin_top=18, margin_bottom=24, margin_start=24, margin_end=24)
         for i, (a, t) in enumerate((('Ctrl+O', 'Abrir'), ('Ctrl+S', 'Guardar'), ('Ctrl+Shift+S', 'Guardar como'), ('Ctrl+T', 'Pestaña nueva del mismo tipo'), ('Ctrl+N', 'Ventana nueva'), ('Ctrl+W · Ctrl+Q', 'Cerrar pestaña · Salir'), ('Ctrl+Z · Ctrl+Shift+Z', 'Deshacer · Rehacer'), ('Ctrl+F', 'Buscar'), ('Ctrl+P', 'Imprimir'), ('F10', 'Mostrar u ocultar la barra de formato'),
-                ('Ctrl+B · I · U', 'Negrita · Cursiva · Subrayado'), ('Ctrl+Alt+0 a 3', 'Texto normal o título 1 a 3'), ('Ctrl+] · Ctrl+[', 'Letra más grande · más chica'), ('Ctrl++ · Ctrl+−', 'Acercar · Alejar'), ('F2 · Ctrl+D', 'Hoja: editar celda · rellenar hacia abajo'), ('F5', 'Presentar'))):
+                ('Ctrl+B · I · U', 'Negrita · Cursiva · Subrayado'), ('Ctrl+Alt+0 a 3', 'Texto normal o título 1 a 3'), ('Ctrl+H · Ctrl+K', 'Documento: reemplazar · enlace'), ('Ctrl+Shift+L · E · R · J', 'Documento: alinear'), ('Ctrl+Shift+7 · 8 · 9', 'Documento: listas'), ('Ctrl+Shift+V', 'Documento: pegar sin formato'), ('Ctrl+] · Ctrl+[', 'Letra más grande · más chica'), ('Ctrl++ · Ctrl+−', 'Acercar · Alejar'), ('F2 · Ctrl+D', 'Hoja: editar celda · rellenar hacia abajo'), ('F5', 'Presentar'))):
             l = Gtk.Label(label=atajo(a), xalign=0); l.add_css_class('dim-label'); g.attach(l, 0, i, 1, 1); g.attach(Gtk.Label(label=t, xalign=0), 1, i, 1, 1)
         v = Adw.ToolbarView(content=g); v.add_top_bar(Adw.HeaderBar()); Adw.Dialog(title='Atajos de teclado', child=v).present(s)
 
@@ -392,6 +432,7 @@ class App(Adw.Application):
         Adw.Application.do_startup(s); sistema.igualar_puntos(Gtk.Settings.get_default()); p = Gtk.CssProvider(); p.load_from_string(CSS); Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), p, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION); q = Gtk.CssProvider(); q.load_from_string(colores()); Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), q, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1); s.get_style_manager().connect('notify::dark', lambda *_: q.load_from_string(colores())); Gtk.Window.set_default_icon_name(ID); Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).add_search_path(os.path.join(AQUI, 'iconos'))
         for a, k in {'abrir': '<Ctrl>o', 'guardar': '<Ctrl>s', 'guardar-como': '<Ctrl><Shift>s', 'nueva-pestana': '<Ctrl>t', 'ventana': '<Ctrl>n', 'cerrar': '<Ctrl>w', 'deshacer': '<Ctrl>z', 'rehacer': ['<Ctrl><Shift>z', '<Ctrl>y'], 'buscar': '<Ctrl>f', 'imprimir': '<Ctrl>p', 'formato': 'F10', 'presentar': 'F5', 'acercar': ['<Ctrl>plus', '<Ctrl>equal', '<Ctrl>KP_Add'],
                      'alejar': ['<Ctrl>minus', '<Ctrl>KP_Subtract'], 'zoom0': '<Ctrl>0', 'f-b': '<Ctrl>b', 'f-i': '<Ctrl>i', 'f-u': '<Ctrl>u', 'f-mas': '<Ctrl>bracketright', 'f-menos': '<Ctrl>bracketleft', **{'f-estilo%d' % i: '<Ctrl><Alt>%d' % i for i in range(4)}}.items(): s.set_accels_for_action('win.' + a, [sistema.tecla(x) for x in (k if isinstance(k, list) else [k])])
+        for a, k in ATAJOS_DOC.items(): s.set_accels_for_action('doc.' + a, [sistema.tecla(x) for x in (k if isinstance(k, list) else [k])])
         s.set_accels_for_action('app.quit', [sistema.tecla('<Ctrl>q')])
         for n, f in (('quit', s.salir), ('about', lambda: isinstance(s.get_active_window(), Ventana) and s.get_active_window().acerca())): x = Gio.SimpleAction.new(n, None); x.connect('activate', lambda *_, f=f: f()); s.add_action(x)
 

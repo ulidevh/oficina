@@ -94,15 +94,22 @@ git pull && ./instalar.sh     # actualizar; cierra y vuelve a abrir la app
 
 ### Documentos
 
-- Estilos de título, letra, tamaño, color, resaltado, tachado, superíndice, subíndice, alineación, interlineado, sangrías y fondo de párrafo.
+- **Imágenes:** un clic la elige y se cambia de tamaño con los tiradores o escribiendo los centímetros; también se recorta, gira, voltea, se le pone borde y descripción, se cambia por otra o se guarda aparte. Se insertan desde la barra, pegándolas o arrastrándolas.
+- **Tablas:** formato completo dentro de cada celda, combinar y separar, ancho de columnas con el ratón, color de celda, bordes, posición del texto, ordenar y repetir la primera fila en cada hoja. Para elegir varias celdas, arrastra sobre ellas o usa `Mayús`+clic.
+- Buscar y reemplazar, también dentro de las tablas, con mayúsculas y palabras completas.
+- Configurar página: tamaño, orientación, márgenes y color.
+- Estilos de título 1 a 6, subtítulo y cita, que se pueden actualizar con el formato del párrafo; todas las letras instaladas con buscador, tamaño libre y cualquier color; resaltado, tachado, superíndice, subíndice, mayúsculas, alineación, interlineado, espacio entre párrafos, sangrías y fondo.
+- Formato automático al escribir: `# ` título, `* ` lista, `1. ` numerada, `[] ` tarea, `---` línea, y las direcciones web se vuelven enlaces. Se apaga en el menú **⋮**.
+- Pega texto de la web con su formato, o sin él con `Ctrl+Shift+V`.
+- Símbolos, emoji, fecha, línea horizontal y conteo de palabras.
+- Exporta a PDF, ODT, RTF, TXT, HTML y EPUB (con LibreOffice).
 - Hojas separadas como en Word, con el membrete o la marca de agua del encabezado en cada una; usa las letras que el documento trae incrustadas y muestra el color de la página.
 - Encabezado y pie de página con número de página y total de hojas: doble clic en el margen de arriba o de abajo, o el botón de la barra.
 - Notas al pie numeradas al fondo de cada hoja; un clic en la llamada la cambia o la quita.
 - Tabla de contenido con los títulos 1 a 3 y su página; el mismo botón la pone al día y cada entrada lleva a su título.
 - Columnas (una, dos o tres) para imprimir y exportar.
 - Reglas en centímetros; las marcas de la regla horizontal mueven las sangrías del párrafo.
-- Listas con puntos, numeradas y de tareas con casillas.
-- Tablas, imágenes, enlaces y saltos de página.
+- Listas con 12 estilos de punto o número, y de tareas con casillas.
 - Esquema lateral con los títulos del documento.
 - Ortografía con sugerencias al hacer clic derecho.
 - Modo «Solo ver».
@@ -149,6 +156,13 @@ En Mac, usa `⌘` en lugar de `Ctrl`.
 | `Ctrl+]` · `Ctrl+[` | Letra más grande · más chica |
 | `Ctrl++` · `Ctrl+-` · `Ctrl+0` | Acercar · Alejar · Zoom normal |
 | `F10` | Mostrar u ocultar la barra |
+| `Ctrl+H` · `Ctrl+K` | Documento: buscar y reemplazar · enlace |
+| `Ctrl+Shift+L` · `E` · `R` · `J` | Documento: izquierda · centro · derecha · justificado |
+| `Ctrl+Shift+7` · `8` · `9` | Documento: lista numerada · con puntos · de tareas |
+| `Ctrl+.` · `Ctrl+,` · `Alt+Shift+5` | Documento: superíndice · subíndice · tachado |
+| `Ctrl+Shift+V` · `Ctrl+\` | Documento: pegar sin formato · quitar formato |
+| `Ctrl+Intro` · `Ctrl+Alt+M` · `Ctrl+Alt+F` | Documento: salto de página · comentario · nota al pie |
+| `Alt+Shift+↑` · `↓` · `Ctrl+Shift+C` | Documento: mover el párrafo · contar palabras |
 | `Ctrl+Alt+0` a `3` | Documento: texto normal o título 1 a 3 |
 | `F2` · `Ctrl+D` | Hoja: editar celda · rellenar hacia abajo |
 | `F5` | Presentar |
@@ -158,7 +172,7 @@ En Mac, usa `⌘` en lugar de `Ctrl`.
 
 Guarda una copia antes de editar un archivo importante o con mucho formato.
 
-- **Documentos:** los cortes de hoja son aproximados: un párrafo que no cabe pasa entero a la hoja siguiente y una tabla o imagen más alta que la hoja la alarga, así que pueden no caer donde los pone Word. Las columnas no se ven en pantalla, solo al imprimir, al exportar y en Word. Del encabezado y el pie se edita el texto; sus tablas, cuadros de texto y dibujos se muestran (las imágenes) o se conservan sin cambios. Lo que la app no sabe editar (ecuaciones, cuadros de texto) se muestra como etiqueta gris y se conserva. La ortografía no revisa las tablas.
+- **Documentos:** los cortes de hoja son aproximados: un párrafo que no cabe pasa entero a la hoja siguiente y una tabla o imagen más alta que la hoja la alarga, así que pueden no caer donde los pone Word. Las columnas no se ven en pantalla, solo al imprimir, al exportar y en Word. Del encabezado y el pie se edita el texto; sus tablas, cuadros de texto y dibujos se muestran (las imágenes) o se conservan sin cambios. Lo que la app no sabe editar (ecuaciones, cuadros de texto) se muestra como etiqueta gris y se conserva. Las imágenes van en el renglón: el texto no las rodea (si un archivo ya lo trae así, se conserva). No se puede poner una tabla dentro de otra. No hay edición entre varias personas, control de cambios ni historial de versiones.
 - **Hojas:** no se conservan formas, minigráficos, segmentaciones ni controles. La app avisa antes de guardar. No ejecuta macros.
 - **Presentaciones:** no se han verificado en PowerPoint. No reproduce animaciones, audio ni video. Las gráficas se ven como un recuadro. El PDF lleva cada diapositiva como imagen, así que su texto no se puede seleccionar.
 - **Letras:** Arial, Times New Roman y Courier New se muestran con las Liberation, y Calibri y Cambria con Carlito y Caladea, si no están instaladas. El archivo conserva el nombre original. Word cambia el nombre de algunas letras incrustadas incompletas; esas no se reconocen.
@@ -186,6 +200,8 @@ python3 oficina.py [archivo]
 | `oficina.py` | Ventana, pestañas, abrir, guardar, guardado automático y estilos |
 | `comun.py` | Clase base de las páginas, barra de herramientas, letras y colores de cada programa (`COLOR`) |
 | `texto.py` · `documento.py` | Documentos: interfaz · lectura y escritura |
+| `edicion.py` · `imagenes.py` · `tablas.py` | Escribir y dar formato (en la hoja y en las celdas) · imágenes · tablas |
+| `dialogos.py` · `pegado.py` | Diálogos del documento · pegar desde la web |
 | `paginas.py` · `membrete.py` | Hojas separadas y su dibujo · imágenes del encabezado y su lugar en la hoja |
 | `encabezado.py` · `notas.py` · `indice.py` | Encabezado y pie con número de página · notas al pie · tabla de contenido |
 | `hoja.py` · `libro.py` | Hojas: interfaz · lectura y escritura |

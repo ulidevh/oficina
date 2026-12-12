@@ -533,7 +533,7 @@ class Hoja(Pagina):
         s.barra.connect('activate', lambda e: s._de_barra(1)); k = Gtk.EventControllerKey(); k.connect('key-pressed', s._tecla_barra); s.barra.add_controller(k)
         f = Gtk.EventControllerFocus(); f.connect('leave', lambda *_: s._de_barra(0, False)); s.barra.add_controller(f)
         fx = Gtk.Label(label='<i>fx</i>', use_markup=True); fx.add_css_class('dim-label'); s.renglon = caja(s.ref, Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), fx, s.barra, esp=10); s.renglon.add_css_class('renglon-formula'); cuerpo = caja(vertical=True, esp=0); cuerpo.set_vexpand(True)
-        s.familias = {f.get_name().lower() for f in s.get_pango_context().get_font_map().list_families()}
+        s.familias = {f.get_name().lower(): f.get_name() for f in s.get_pango_context().get_font_map().list_families()}
         s.r = Rejilla(s); s.scroll = Gtk.ScrolledWindow(vexpand=True, child=s.r); cuerpo.append(s.scroll)
         s.hojas = caja(esp=2); s.info = Gtk.Label(xalign=1, hexpand=True, selectable=False, ellipsize=Pango.EllipsizeMode.END); s.info.add_css_class('dim-label'); s.info.add_css_class('caption'); s.info.add_css_class('numeric')
         pie = caja(Gtk.ScrolledWindow(child=s.hojas, vscrollbar_policy=Gtk.PolicyType.NEVER, hscrollbar_policy=Gtk.PolicyType.EXTERNAL, propagate_natural_width=True), s.info); pie.add_css_class('pie'); cuerpo.append(pie)

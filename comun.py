@@ -8,6 +8,10 @@ from sistema import MAC, MANDO, atajo
 COLORES = [('Automático', None), ('Gris', '5E5C64'), ('Rojo', 'C01C28'), ('Naranja', 'C64600'), ('Verde', '26A269'), ('Azul', '1A5FB4'), ('Morado', '813D9C')]
 FONDOS = [('Sin color', None), ('Gris', 'DEDDDA'), ('Rojo', 'F9D4D6'), ('Amarillo', 'F9F06B'), ('Verde', 'C6F0D3'), ('Azul', 'CFE3FB'), ('Morado', 'E6D5EE')]
 
+# Atajos de las acciones del documento (doc.*)
+ATAJOS_DOC = {'enlace': '<Ctrl>k', 'reemplazar': '<Ctrl>h', 'pegar-simple': '<Ctrl><Shift>v', 'limpiar': '<Ctrl>backslash', 'salto': '<Ctrl>Return', 'comentar': '<Ctrl><Alt>m', 'nota-pie': '<Ctrl><Alt>f', 'contar': '<Ctrl><Shift>c', 'tachado': '<Alt><Shift>5', 'super': '<Ctrl>period', 'sub': '<Ctrl>comma',
+          "alinear('left')": '<Ctrl><Shift>l', "alinear('center')": '<Ctrl><Shift>e', "alinear('right')": '<Ctrl><Shift>r', "alinear('both')": '<Ctrl><Shift>j', "lista('decimal')": ['<Ctrl><Shift>7', '<Ctrl><Shift>slash'], "lista('bullet')": ['<Ctrl><Shift>8', '<Ctrl><Shift>parenleft'], "lista('casilla')": ['<Ctrl><Shift>9', '<Ctrl><Shift>parenright'], 'subir': '<Alt><Shift>Up', 'bajar': '<Alt><Shift>Down'}
+
 
 def guardar_atomico(ruta, escribir):
     """Escribe en un archivo temporal de la misma carpeta y lo cambia de lugar al final: si algo falla, el original queda intacto."""
@@ -110,6 +114,25 @@ def paleta(colores, al):
     return b
 
 
+GRANDE = ('000000 434343 666666 999999 B7B7B7 CCCCCC D9D9D9 EFEFEF F3F3F3 FFFFFF 8E1B1B C01C28 C64600 E5A50A 26A269 12876F 1A5FB4 3B4CC0 6C5FC7 A0408C '
+          'F4CFCB F9D4D6 FCE3CC FFF4C2 DFF2DC CFEDE6 DCEAF7 D9DDF8 E6E0FA F7E1EA E39A93 EF9BA0 F7BE8F F9E27D A8DBA8 8FD3C3 9FC5EA A9B3EE BDB3F0 E3A5CC').split()
+
+
+def paleta_grande(al, ninguno, ventana):
+    """Cuadro de colores con «ninguno» arriba y «Otro color…» abajo."""
+    g = Gtk.Grid(row_spacing=1, column_spacing=1)
+    for i, c in enumerate(GRANDE):
+        x = Gtk.Button(child=Punto(c), tooltip_text='#' + c, focus_on_click=False, css_classes=['flat', 'punto']); x.connect('clicked', lambda _, c=c: al(c)); g.attach(x, i % 10, i // 10, 1, 1)
+    def otro():
+        d = Gtk.ColorDialog(title='Otro color', with_alpha=False); w = ventana.get_root()
+        def listo(d, r):
+            try: c = d.choose_rgba_finish(r)
+            except GLib.Error: return
+            al('%02X%02X%02X' % tuple(round(v * 255) for v in (c.red, c.green, c.blue)))
+        d.choose_rgba(w, None, None, listo)
+    a, b = boton(None, '', lambda: al(None), ninguno), boton(None, '', otro, 'Otro color…'); [x.get_child().set_xalign(0) for x in (a, b)]; return caja(a, g, b, vertical=True, esp=4)
+
+
 class Punto(Gtk.Widget):
     def __init__(s, color):
         super().__init__(width_request=18, height_request=18, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER); s.color = color
@@ -201,9 +224,15 @@ def opciones(pares, elegido, al, cerrar, alto=320):
 
 
 def menu_letra(familias, actual, al, cerrar):
+    """Letras de siempre; al escribir arriba se busca entre todas las instaladas."""
     l = [x for x in LETRAS if familia(x, familias)]
     if actual and actual not in l: l.insert(0, actual)
-    return opciones([('<span font_family="%s">%s</span>' % (GLib.markup_escape_text(familia(x, familias) or 'Sans'), GLib.markup_escape_text(x)), x) for x in l], actual, al, cerrar)
+    todas = sorted(set(l) | set(familias.values()), key=str.lower); e = Gtk.SearchEntry(placeholder_text='Buscar en %d letras' % len(todas)); hueco = Gtk.Box()
+    def llena(*_):
+        while hueco.get_first_child(): hueco.remove(hueco.get_first_child())
+        t = e.get_text().strip().lower(); v = [x for x in todas if t in x.lower()][:60] if t else l
+        hueco.append(opciones([('<span font_family="%s">%s</span>' % (GLib.markup_escape_text(familia(x, familias) or 'Sans'), GLib.markup_escape_text(x)), x) for x in v], actual, al, cerrar) if v else titulo('No hay letras con ese nombre'))
+    e.connect('search-changed', llena); e.connect('stop-search', lambda *_: cerrar()); e.connect('activate', lambda *_: next(((cerrar(), al(x)) for x in todas if e.get_text().strip().lower() in x.lower()), None)); llena(); return caja(e, hueco, vertical=True)
 def menu_tam(actual, al, cerrar): return opciones([(str(t), t) for t in TAMANOS], actual, al, cerrar)
 def menu_zoom(pag, cerrar): return opciones([('%d%%' % z, z) for z in (50, 75, 90, 100, 110, 125, 150, 200, 300)], round(pag.escala * 100), lambda z: pag.zoom((z / 100 - pag.escala) * 10), cerrar)
 

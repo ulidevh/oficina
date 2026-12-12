@@ -77,7 +77,7 @@ class Tema:
 class Pintor:
     """Dibuja diapositivas en un GtkSnapshot, en unidades de puntos."""
     def __init__(s, pres, widget):
-        s.p, s.w = pres, widget; s.temas, s.fotos = {}, {}; s.celda = None; s.familias = {f.get_name().lower() for f in widget.get_pango_context().get_font_map().list_families()}
+        s.p, s.w = pres, widget; s.temas, s.fotos = {}, {}; s.celda = None; s.familias = {f.get_name().lower(): f.get_name() for f in widget.get_pango_context().get_font_map().list_families()}
         s.ancho, s.alto = pres.slide_width / PT, pres.slide_height / PT
 
     def tema(s, dia):

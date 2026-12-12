@@ -1,80 +1,25 @@
-"""Página de documento (.docx): un GtkTextView donde cada carácter lleva su formato original de Word."""
-import os, tempfile, time
+"""Página de documento (.docx): hojas, barra, esquema, historial y búsqueda. Lo que es escribir y dar formato está en edicion.py."""
+import re, time
 from comun import *
-from gi.repository import Gio, GLib, Graphene, Pango
+from gi.repository import Gio, GLib, Pango
+import dialogos as V
 import documento as D
 import ortografia as O
 import sistema
+from edicion import PX, RESALTE, Edicion, Vista
 from membrete import membrete
 from paginas import Paginas
 import encabezado as E
 import indice as I
 import notas as N
 from regla import Regla
-from documento import cambiar, qn
+from tablas import Cuadricula, Tabla
 
-ESTILOS = [('Texto', None), ('Título', 'title'), ('Título 1', 'heading 1'), ('Título 2', 'heading 2'), ('Título 3', 'heading 3')]
-RESALTE = {'yellow': 'F9F06B', 'green': '8FF0A4', 'cyan': '93DDEB', 'magenta': 'F0A6E8', 'blue': '99C1F1', 'red': 'F66151', 'lightGray': 'DEDDDA', 'darkGray': '9A9996'}
-PX = 96 / 1440
+ESTILOS = [('Texto', None), ('Título', 'title'), ('Subtítulo', 'subtitle')] + [('Título %d' % i, 'heading %d' % i) for i in range(1, 7)] + [('Cita', 'quote')]
+VISTA_ESTILO = {None: 'size="medium"', 'title': 'size="x-large" weight="bold"', 'subtitle': 'size="large" alpha="70%"', 'heading 1': 'size="large" weight="bold"', 'heading 2': 'size="medium" weight="bold"', 'quote': 'size="medium" style="italic"'}
 AIRE = 22            # espacio alrededor del papel
-FONDOS = [('Sin fondo', None), ('Gris', 'EDEDED'), ('Amarillo', 'FFF4C2'), ('Verde', 'DFF2DC'), ('Azul', 'DCEAF7'), ('Rosa', 'F7E1EA')]
-MARCAS = [('Sin resaltar', None, None), ('Amarillo', 'yellow', 'F9F06B'), ('Verde', 'green', '8FF0A4'), ('Celeste', 'cyan', '93DDEB'), ('Rosa', 'magenta', 'F0A6E8'), ('Gris', 'lightGray', 'DEDDDA')]
+LISTAS = [('•  Punto', 'bullet'), ('◦  Círculo', 'bullet:◦'), ('▪  Cuadro', 'bullet:▪'), ('–  Guion', 'bullet:–'), ('➢  Flecha', 'bullet:➢'), ('✓  Palomita', 'bullet:✓'), ('1.  2.  3.', 'decimal'), ('1)  2)  3)', 'decimal:decimal:)'), ('a.  b.  c.', 'decimal:lowerLetter'), ('A.  B.  C.', 'decimal:upperLetter'), ('i.  ii.  iii.', 'decimal:lowerRoman'), ('I.  II.  III.', 'decimal:upperRoman')]
 
-
-class Ficha(GObject.Object, Gdk.Paintable):
-    """Etiqueta gris que representa contenido que no se edita aquí."""
-    def __init__(s, vista, texto):
-        super().__init__(); s.v, s.texto = vista, None; s.poner(texto)
-    def poner(s, texto):
-        """Cambia lo que dice (el número de una llamada a nota al pie, por ejemplo)."""
-        if texto == s.texto: return
-        s.texto = texto; s.l = s.v.create_pango_layout(texto if len(texto) < 60 else texto[:59] + '…'); s.w, s.h = s.l.get_pixel_size(); s.invalidate_size()
-    def do_get_intrinsic_width(s): return s.w + 14
-    def do_get_intrinsic_height(s): return s.h + 4
-    def do_get_flags(s): return Gdk.PaintableFlags(0)      # puede cambiar de texto y de tamaño
-    def do_snapshot(s, sn, w, h):
-        r = Gsk.RoundedRect(); r.init_from_rect(Graphene.Rect().init(0, 0, w, h), 6); c = s.v.get_color(); f = c.copy(); f.alpha = .1
-        sn.push_rounded_clip(r); sn.append_color(f, Graphene.Rect().init(0, 0, w, h)); sn.pop()
-        c.alpha = .75; sn.save(); sn.translate(Graphene.Point().init(7, 2)); sn.append_layout(s.l, c); sn.restore()
-
-
-class Foto(GObject.Object, Gdk.Paintable):
-    def __init__(s, textura, w, h, pag): super().__init__(); s.t, s.w, s.h, s.p = textura, w, h, pag
-    def _k(s): return min(1, s.p.ancho_util() / max(s.w, 1)) * s.p.escala
-    def do_get_intrinsic_width(s): return max(int(s.w * s._k()), 1)
-    def do_get_intrinsic_height(s): return max(int(s.h * s._k()), 1)
-    def do_get_flags(s): return Gdk.PaintableFlags.CONTENTS
-    def do_snapshot(s, sn, w, h): s.t.snapshot(sn, w, h)
-
-
-class Globo(GObject.Object, Gdk.Paintable):
-    """Marca amarilla de un comentario."""
-    def __init__(s, vista): super().__init__(); s.i = Gtk.IconTheme.get_for_display(vista.get_display()).lookup_icon('oficina-comentario-symbolic', None, 18, 1, Gtk.TextDirection.NONE, 0)
-    def do_get_intrinsic_width(s): return 18
-    def do_get_intrinsic_height(s): return 18
-    def do_snapshot(s, sn, w, h): s.i.snapshot_symbolic(sn, w, h, [rgba('E5A50A' if oscuro() else 'B5780B')])
-
-
-class Vista(Gtk.TextView):
-    """TextView que además dibuja viñetas y números de lista."""
-    pag = None
-    def do_snapshot_layer(s, capa, sn):
-        if capa != Gtk.TextViewLayer.BELOW_TEXT or not s.pag: return
-        b, r = s.pag.b, s.get_visible_rect(); s.pag.papel(sn, r); m = s.pag.marcas()
-        if not m: return
-        it = s.get_line_at_y(r.y)[0]; n = it.get_line(); color = s.get_color()
-        while n < len(m):
-            if m[n]:
-                it = b.get_iter_at_line(n)[1]; z = s.get_iter_location(it)
-                if z.y > r.y + r.height: break
-                t = s.pag.tag_de(it, 'P'); e = t.efectivo
-                l = s.create_pango_layout(m[n]); f = s.get_pango_context().get_font_description().copy()
-                f.set_size(int(e.get('sz', 11) * s.pag.escala * Pango.SCALE)); f.set_family(familia(e.get('fuente'), s.pag.familias) or f.get_family()); l.set_font_description(f)
-                w, h = l.get_pixel_size(); izq = e.get('izq', 0) * PX * s.pag.escala; col = max(-e.get('pri', 0) * PX, 18) * s.pag.escala
-                sn.save(); sn.translate(Graphene.Point().init(s.get_left_margin() + min(izq - col, izq - w - 5), z.y + max(0, z.height - h)))
-                sn.append_layout(l, color); sn.restore()
-            elif n % 8 == 0 and s.get_iter_location(b.get_iter_at_line(n)[1]).y > r.y + r.height: break
-            n += 1
 
 
 class Historial:
@@ -95,7 +40,7 @@ class Historial:
         s.deshechos.clear(); s.p.tocado(op)
 
     def _tag(s, b, t, i, f, pon):
-        if not s.activo or not hasattr(t, 'clase'): return
+        if not s.activo or getattr(t, 'clase', 'K') == 'K': return           # la marca de un objeto va y viene con el objeto
         i, f = i.copy(), f.copy()
         if i.compare(f) > 0: i, f = f, i
         while i.compare(f) < 0:
@@ -128,6 +73,15 @@ class Historial:
             pos += n
         return pos
 
+    def tabla(s, e, antes, despues, foco, letra):
+        """Cambio dentro de una tabla: se guarda cómo era antes y cómo quedó. Teclear seguido cuenta como un solo paso."""
+        if not s.activo: return
+        ahora = time.monotonic(); s.deshechos.clear(); h = s.hechos
+        if letra and h and s.act is None and len(h[-1]) == 1 and h[-1][0][0] == 'tbl' and h[-1][0][1] is e and getattr(s, 'sigue', None) == ('tbl', foco) and ahora - s.hora < 1.5: h[-1] = [('tbl', e, (h[-1][0][2][0], despues), foco)]
+        elif s.act is not None: s.act.append(('tbl', e, (antes, despues), foco))
+        else: h.append([('tbl', e, (antes, despues), foco)])
+        s.sigue = ('tbl', foco) if letra else None; s.hora = ahora; s.p.tocado(None)
+
     def abrir(s):
         if s.activo and s.act is None: s.act = []
 
@@ -146,7 +100,10 @@ class Historial:
         g = de.pop(); s.activo = False; inv = []; pos = None
         for op in reversed(g):
             k, i, n = op[:3]
-            if k == 'ins':
+            if k == 'tbl':
+                w = next((w for w in s.p.tablas() if getattr(w, 'e', None) is i), None); inv.append(('tbl', i, n[::-1], op[3])); s.p.celda = None
+                if w: w.poner_xml(n[0], op[3])
+            elif k == 'ins':
                 x, y = s.b.get_iter_at_offset(i), s.b.get_iter_at_offset(i + n); inv.append(('del', i, s.copiar(x, y))); s.b.delete(x, y); pos = i
             elif k == 'del': f = s.pegar(i, n); inv.append(('ins', i, f - i, '')); pos = f
             else:
@@ -154,42 +111,35 @@ class Historial:
                 (s.b.remove_tag if k == 'tag+' else s.b.apply_tag)(op[3], x, y); inv.append(('tag-' if k == 'tag+' else 'tag+', i, n, op[3]))
                 if pos is None: pos = i + n
         a.append(inv); s.activo = True; s.sigue = None
-        s.p.sincronizar(); s.p.tocado(None); s.b.place_cursor(s.b.get_iter_at_offset(pos or 0)); s.p.v.scroll_mark_onscreen(s.b.get_insert())
+        s.p.sincronizar(); s.p.tocado(None)
+        if pos is not None: s.b.place_cursor(s.b.get_iter_at_offset(pos)); s.p.v.scroll_mark_onscreen(s.b.get_insert()); s.p.v.grab_focus()
         return True
 
 
-class Texto(Pagina):
+class Texto(Edicion, Pagina):
     ext, nombre, icono = '.docx', 'Documento', 'oficina-documento-symbolic'
 
+    celda = None; _tecleo = False; _ortog = 0
     def __init__(s, ruta=None):
-        super().__init__()
-        s.doc = D.Documento(ruta); s.tags = {}; s._marcas = None; s.pend = None; s.sucio = None; s._enter = False; s._guardia = False
-        s.hoja_px = s.doc.medidas(); s.solo = False; s.brocha = None; s.estrecho = None; s.panel_on = True; s._ortog = s._esq = 0; s.orto_on = True; s.orto = O.Corrector(O.del_equipo(), s.doc.idioma() or ''); s._fondo = AIRE
+        Pagina.__init__(s); s.busca_op = {'mayus': False, 'palabra': False}; s._rev = 0
+        s.doc = D.Documento(ruta); s.tags = {}
+        s.hoja_px = s.doc.medidas(); s.solo = False; s.estrecho = None; s.panel_on = True; s._ortog = s._esq = 0; s.orto_on = True; s.orto = O.Corrector(O.del_equipo(), s.doc.idioma() or ''); s._fondo = AIRE
         s.b = Gtk.TextBuffer(enable_undo=False)
         s.v = Vista(buffer=s.b, wrap_mode=Gtk.WrapMode.WORD_CHAR, accepts_tab=True)
-        s.v.pag = s; s.v.add_css_class('documento'); s.v.update_property([Gtk.AccessibleProperty.LABEL], ['Documento'])
+        s.v.ed = s; s.v.add_css_class('documento'); s.v.update_property([Gtk.AccessibleProperty.LABEL], ['Documento'])
         s.scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
         s.cl = Adw.ClampScrollable(child=s.v, unit=Adw.LengthUnit.PX); s.scroll.set_child(s.cl); s.scroll.add_css_class('escritorio')
         s.membrete1, s.membrete = s._membrete(True), s._membrete(False); s.notas_txt = N.textos(s.doc); s.paginas = Paginas(s); s.al_paginar = None; s._indice_hasta = 0; s.encabezados()
         m = sistema.registrar_letras(s.doc.letras())
         if m: s.v.set_font_map(m)
-        s.familias = {f.get_name().lower() for f in s.v.get_pango_context().get_font_map().list_families()}
+        s.familias = {f.get_name().lower(): f.get_name() for f in s.v.get_pango_context().get_font_map().list_families()}
         s.rh, s.rv = Regla(s), Regla(s, True); s._hoja()
         s.h = Historial(s)
         s._cargar()
         s.b.connect('begin-user-action', lambda b: s.h.abrir()); s.b.connect('end-user-action', lambda b: s._fin())
-        s.b.connect('mark-set', s._marca); s.b.connect('changed', lambda b: s.paginas.pedir())
-        s.v.connect('paste-clipboard', s._pegar)
-        g = Gtk.GestureClick(button=1); g.connect('released', s._clic); s.v.add_controller(g)
+        s.b.connect('changed', lambda b: s.paginas.pedir())
         g = Gtk.GestureClick(button=1, propagation_phase=Gtk.PropagationPhase.CAPTURE); g.connect('pressed', s._margen); s.v.add_controller(g)
-        tecla = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE); tecla.connect('key-pressed', s._tecla); s.v.add_controller(tecla)
-        s.h.activo = True
-        lg = Gtk.EventControllerLegacy(propagation_phase=Gtk.PropagationPhase.CAPTURE); lg.connect('event', lambda c, _: s._suelta(c.get_current_event()))       # PyGObject entrega vacío el evento de la señal
-        s.v.add_controller(lg)
-        d = Gtk.GestureClick(button=3, propagation_phase=Gtk.PropagationPhase.CAPTURE); d.connect('pressed', s._derecho); s.v.add_controller(d)
-        ac = Gio.SimpleActionGroup(); s.insert_action_group('orto', ac)
-        for n, f in (('cambiar', s._corregir), ('aprender', lambda t: s._aceptar(t, True)), ('ignorar', lambda t: s._aceptar(t, False))): x = Gio.SimpleAction.new(n, GLib.VariantType('s')); x.connect('activate', lambda a, v, f=f: f(v.get_string())); ac.add_action(x)
-        s.v.set_has_tooltip(True); s.v.connect('query-tooltip', s._ayuda)
+        s.conectar(); s.h.activo = True; s.acciones(); f = Gtk.EventControllerFocus(); f.connect('notify::is-focus', lambda c, _: s._foco() if c.is_focus() else None); s.v.add_controller(f)
         s.lista_t = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE); s.lista_t.add_css_class('esquema'); s.lista_t.connect('row-activated', lambda l, r: s.ir_a(r.linea))
         s.panel = caja(caja(boton('oficina-volver-symbolic', 'Ocultar el esquema', lambda: s.ver_panel(False))), Gtk.Label(label='Esquema del documento', xalign=0, wrap=True, css_classes=['esquema-titulo']), Gtk.ScrolledWindow(child=s.lista_t, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER), vertical=True, width_request=232); s.panel.add_css_class('panel-esquema')
         s.abre_p = boton('oficina-esquema-symbolic', 'Mostrar el esquema', lambda: s.ver_panel(True)); s.abre_p.set_halign(Gtk.Align.START); s.abre_p.set_valign(Gtk.Align.START); s.abre_p.add_css_class('abre-esquema'); s.abre_p.add_css_class('circular')
@@ -250,6 +200,7 @@ class Texto(Pagina):
             if t.clase == 'K' and t.obj.tipo == 'imagen':
                 i = s.b.get_start_iter()
                 if (i.starts_tag(t) or i.forward_to_tag_toggle(t)) and i.get_paintable(): i.get_paintable().invalidate_size()
+        s.celda = None
         for w in s.tablas(): w.armar()
         s.sincronizar()
 
@@ -298,6 +249,7 @@ class Texto(Pagina):
         if not auto: s.paginas.pedir()
         if hay is not None and I.entradas(x) == I.entradas(s.tag_de(hay, 'K').obj.elems[0]): return      # ya está al día
         o = D.Obj('bloque', [x], 'Tabla de contenido')
+        s.celda = None
         if hay is None: s.insertar(o, True)
         else: s.b.select_range(hay, s.b.get_iter_at_offset(hay.get_offset() + 1)); s.insertar(o)
 
@@ -372,20 +324,8 @@ class Texto(Pagina):
     def sangria(s):
         P = s.tag_de(s.b.get_iter_at_offset(s._sel()[0]), 'P'); e = P.efectivo if P else {}; return {k: e.get(k, 0) for k in ('izq', 'pri', 'der')}
 
-    def poner_sangria(s, **c):
-        def f(p, e):
-            v = {k: e.get(k, 0) for k in ('izq', 'pri', 'der')}; v.update(c); n = lambda x: str(int(round(x))); pri = v['pri']
-            return D.ajustar(p, 'p', 'ind', left=n(v['izq']), right=n(v['der']), start=None, end=None, firstLine=n(pri) if pri >= 0 else None, hanging=n(-pri) if pri < 0 else None)
-        s._cada_parrafo(f)
 
-    def mover_sangria(s, d):
-        P = s.tag_de(s.b.get_iter_at_offset(s._sel()[0]), 'P')
-        if P and s._tipo_lista(P.efectivo): return s._nivel(d)
-        s._cada_parrafo(lambda p, e: D.ajustar(p, 'p', 'ind', left=str(int(max(e.get('izq', 0) + 720 * d, 0))), start=None))
 
-    def interlineado(s, v):
-        if isinstance(v, tuple): return s._cada_parrafo(lambda p, e: D.ajustar(p, 'p', 'spacing', **{v[0]: 0 if e.get(v[0], 0) > 0 else 160}))
-        s._cada_parrafo(lambda p, e: D.ajustar(p, 'p', 'spacing', line=int(v * 240), lineRule='auto'))
 
     # ----- ortografía -----
     def revisar(s):
@@ -393,106 +333,36 @@ class Texto(Pagina):
         if not s._ortog: s._ortog = GLib.timeout_add(350, s._revisa)
 
     def _revisa(s):
-        s._ortog = 0; b = s.b; t = b.get_tag_table().lookup('orto') or b.create_tag('orto', underline=Pango.Underline.ERROR, underline_rgba=rgba('E01B24')); t.set_priority(b.get_tag_table().get_size() - 1)
-        if not s.orto_on or not s.orto.ds: b.remove_tag(t, *b.get_bounds()); return False
-        r = s.v.get_visible_rect(); i = s.v.get_line_at_y(r.y)[0]; f = s.v.get_line_at_y(r.y + r.height)[0]; f.forward_line(); b.remove_tag(t, i, f); o = i.get_offset(); cur = b.get_iter_at_mark(b.get_insert()).get_offset() if s.v.has_focus() else -1
-        for m in O.PALABRA.finditer(b.get_slice(i, f, True)):
-            a, z = o + m.start(), o + m.end()
-            if not s.orto.bien(m[0]) and not (z == cur and s._tecleo) and not s.tag_de(b.get_iter_at_offset(a), 'L'): b.apply_tag(t, b.get_iter_at_offset(a), b.get_iter_at_offset(z))
-        s._tecleo = False; return False
-
-    def ortografia(s):
-        s.orto_on = not s.orto_on; s.revisar()
-        if s.orto_on and not s.orto.ds: s.avisar('Falta el diccionario: sudo apt install hunspell-es')
-
-    def _derecho(s, g, n, x, y):
-        ok, i = s.v.get_iter_at_location(*s.v.window_to_buffer_coords(Gtk.TextWindowType.WIDGET, int(x), int(y))); t = s.b.get_tag_table().lookup('orto'); s.v.set_extra_menu(s.menu_orto(i) if ok and t and i.has_tag(t) else None)
-
-    def menu_orto(s, i):
-        t = s.b.get_tag_table().lookup('orto'); a, z = i.copy(), i.copy()
-        if not a.starts_tag(t): a.backward_to_tag_toggle(t)
-        z.forward_to_tag_toggle(t); s._mala = (a.get_offset(), z.get_offset()); p = s.b.get_text(a, z, False); m, u, v = Gio.Menu(), Gio.Menu(), Gio.Menu()
-        def pon(d, tx, ac, val): x = Gio.MenuItem.new(tx.replace('_', '__'), None); x.set_action_and_target_value('orto.' + ac, GLib.Variant('s', val)); d.append_item(x)
-        for c in s.orto.sugerir(p): pon(u, c, 'cambiar', c)
-        pon(v, 'Ignorar «%s»' % p, 'ignorar', p); pon(v, 'Agregar al diccionario', 'aprender', p); m.append_section(None, u); m.append_section(None, v); return m
-
-    def _corregir(s, t):
-        a, z = s._mala
-        def f():
-            R = s.tag_de(s.b.get_iter_at_offset(a), 'R'); L = s.tag_de(s.b.get_iter_at_offset(a), 'L'); s.b.delete(s.b.get_iter_at_offset(a), s.b.get_iter_at_offset(z)); s.b.insert(s.b.get_iter_at_offset(a), t)
-            for g in (R, L): s.poner(g, a, a + len(t)) if g else None
-            s.b.place_cursor(s.b.get_iter_at_offset(a + len(t)))
-        s.accion(f)
-    def _aceptar(s, p, siempre): s.orto.aceptar(p, siempre); s.revisar()
-
-    # ----- copiar formato, comentarios, casillas y modo -----
-    def tomar_formato(s):
-        if s.brocha: s.brocha = None; return
-        P = s.tag_de(s.b.get_iter_at_offset(s._sel()[0]), 'P'); s.brocha = (s._actual()[0], P.clave if P else ''); s.avisar('Selecciona el texto que tendrá este formato')
-
-    def aplicar_brocha(s):
-        (r, p), s.brocha = s.brocha, None; a, z = s._sel()
-        if a == z:
-            i = s.b.get_iter_at_offset(a); f = i.copy()
-            if not i.inside_word() and not i.ends_word(): return s.sincronizar()
-            if not i.starts_word(): i.backward_word_start()
-            if not f.ends_word(): f.forward_word_end()
-            s.b.select_range(i, f); a, z = i.get_offset(), f.get_offset()
-        i, f = s.b.get_iter_at_offset(a), s.b.get_iter_at_offset(z); todo = i.starts_line() and (f.ends_line() or f.starts_line()); s.accion(lambda: s.poner(s.tag('R', r), a, z))
-        if todo:
-            def g(x, e):
-                for n in ('pStyle', 'spacing', 'ind', 'jc'):
-                    v = D.elem(p, 'p').find(qn('w:' + n)); x = cambiar(x, 'p', n, {D.etree.QName(k).localname: w for k, w in v.attrib.items()} if v is not None else None)
-                return x
-            s._cada_parrafo(g)
-        s.sincronizar()
-
-    def _suelta(s, e):
-        if s.brocha and e is not None and e.get_event_type() == Gdk.EventType.BUTTON_RELEASE: GLib.idle_add(lambda: s.brocha and s.aplicar_brocha() and False)
+        s._ortog = 0; r = s.v.get_visible_rect(); i = s.v.get_line_at_y(r.y)[0]; f = s.v.get_line_at_y(r.y + r.height)[0]; f.forward_line(); s.subrayar(s, i, f)
+        for w in s.tablas():
+            if isinstance(w, Tabla) and len(w.celdas) < 200 and getattr(w, '_rev', None) != (s.orto_on, s._rev): w._rev = (s.orto_on, s._rev); [s.subrayar(c, *c.b.get_bounds()) for c in w.celdas]
         return False
 
-    def _lugar(s, i): z = s.v.get_iter_location(i); x, y = s.v.buffer_to_window_coords(Gtk.TextWindowType.WIDGET, z.x, z.y); return x, y, max(z.width, 1), z.height
+    def subrayar(s, ed, i, f):
+        b = ed.b; t = b.get_tag_table().lookup('orto') or s.b.create_tag('orto', underline=Pango.Underline.ERROR, underline_rgba=rgba('E01B24')); t.set_priority(b.get_tag_table().get_size() - 1)
+        if not s.orto_on or not s.orto.ds: b.remove_tag(t, *b.get_bounds()); return
+        b.remove_tag(t, i, f); o = i.get_offset(); cur = b.get_iter_at_mark(b.get_insert()).get_offset() if ed.v.has_focus() else -1
+        for m in O.PALABRA.finditer(b.get_slice(i, f, True)):
+            a, z = o + m.start(), o + m.end()
+            if not s.orto.bien(m[0]) and not (z == cur and ed._tecleo) and not s.tag_de(b.get_iter_at_offset(a), 'L'): b.apply_tag(t, b.get_iter_at_offset(a), b.get_iter_at_offset(z))
+        ed._tecleo = False
 
-    def comentar(s, o=None):
-        z = s._sel()[1]; i = s.b.get_iter_at_offset(z)
-        if o: s.p_nota = nota_flotante(s.v, s._lugar(i), 'Comentario', s.doc.nota(o), lambda t: s._nota_lista(o, t), s.v.grab_focus); return
-        def nueva(t):
-            if not t: return
-            def f(): i = s.b.get_iter_at_offset(z); k = s.doc.comentar(t); s.poner_obj(i, k); s.b.place_cursor(s.b.get_iter_at_offset(z + 1))
-            s.accion(f)
-        s.p_nota = nota_flotante(s.v, s._lugar(i), 'Comentario', '', nueva, s.v.grab_focus)
+    def ortografia(s):
+        s.orto_on = not s.orto_on; s._rev += 1; s.revisar()
+        if s.orto_on and not s.orto.ds: s.avisar('Falta el diccionario: sudo apt install hunspell-es')
 
-    def nota_pie(s, o=None):
-        """Escribir una nota al pie nueva donde está el cursor, o cambiar la de la llamada `o` (vacía la quita)."""
-        z = s._sel()[1]; i = s.b.get_iter_at_offset(z)
-        if o:
-            k = N.ident(o)
-            def listo(t):
-                if not t: return s._nota_lista(o, '')
-                N.cambiar(s.doc, k, t); s.notas_txt = N.textos(s.doc); s.modificado = True; s.paginas.pedir()
-            s.p_nota = nota_flotante(s.v, s._lugar(i), 'Nota al pie', s.notas_txt.get(k, ''), listo, s.v.grab_focus); return
-        def nueva(t):
-            if not t: return
-            def f(): o = N.nueva(s.doc, t); s.notas_txt = N.textos(s.doc); s.poner_obj(s.b.get_iter_at_offset(z), o); s.b.place_cursor(s.b.get_iter_at_offset(z + 1))
-            s.accion(f)
-        s.p_nota = nota_flotante(s.v, s._lugar(i), 'Nota al pie', '', nueva, s.v.grab_focus)
 
-    def _nota_lista(s, o, t):
-        if t: s.doc.editar_nota(o, t); s.modificado = True; return
-        i = s.b.get_start_iter(); k = s.tag('K', o)
-        if i.starts_tag(k) or i.forward_to_tag_toggle(k): a = i.get_offset(); s.accion(lambda: s.b.delete(s.b.get_iter_at_offset(a), s.b.get_iter_at_offset(a + 1)))
 
-    def _ayuda(s, w, x, y, tec, t):
-        ok, i = s.v.get_iter_at_location(*s.v.window_to_buffer_coords(Gtk.TextWindowType.WIDGET, x, y)); K, L = (s.tag_de(i, 'K'), s.tag_de(i, 'L')) if ok else (None, None)
-        m = s.doc.nota(K.obj) if K and K.obj.tipo == 'comentario' else L.clave.url + atajo('\nCtrl+clic para abrir') if L and L.clave.url else ''
-        if m: t.set_text(m)
-        return bool(m)
 
-    def palomear(s, n):
-        """Marca o desmarca la casilla de la línea n."""
-        i = s.b.get_iter_at_line(n)[1]; P = s.tag_de(i, 'P'); t = s._tipo_lista(P.efectivo) if P else None
-        if t not in D.CASILLA or s.solo: return False
-        k = s.doc.nueva_lista('hecha' if t == 'casilla' else 'casilla'); a = i.get_offset(); f = i.copy(); f.forward_line(); z = f.get_offset(); p = cambiar(P.clave, 'p', 'numPr', {}, {'ilvl': P.efectivo.get('nivel', 0), 'numId': k}); s.accion(lambda: s.poner(s.tag('P', p), a, z)); return True
+    # ----- copiar formato, comentarios, casillas y modo -----
+
+
+
+
+
+
+
+
 
     def modo(s, solo):
         s.solo = solo; s.v.set_editable(not solo); s.v.set_cursor_visible(not solo)
@@ -501,46 +371,25 @@ class Texto(Pagina):
             if n not in ('buscar', 'imprimir', 'zoom', 'modo', 'plegar'): w.set_sensitive(not solo)
         s.sincronizar()
 
-    def tag_de(s, it, clase): return next((t for t in it.get_tags() if getattr(t, 'clase', '') == clase), None)
 
-    def poner(s, t, a, z):
-        """Aplica una etiqueta y quita las demás de su clase entre dos posiciones."""
-        if a >= z: return
-        i, f = s.b.get_iter_at_offset(a), s.b.get_iter_at_offset(z); viejas = set(i.get_tags()); x = i.copy()
-        while x.forward_to_tag_toggle(None) and x.compare(f) < 0: viejas.update(x.get_tags())
-        for v in viejas:
-            if v is not t and getattr(v, 'clase', '') == t.clase: s.b.remove_tag(v, i, f)
-        s.b.apply_tag(t, i, f)
 
     # ----- cargar y guardar -----
     def _cargar(s):
-        for l in s.doc.lineas or [D.Linea()]:
-            a = s.b.get_char_count()
-            for t, f, o, e in l.segs:
-                i = s.b.get_char_count()
-                if o: s.poner_obj(s.b.get_end_iter(), o, False)
-                else: s.b.insert(s.b.get_end_iter(), t)
-                x, y = s.b.get_iter_at_offset(i), s.b.get_end_iter()
-                for g in ([s.tag('K', o)] if o else []) + ([s.tag('L', e)] if e else []) + [s.tag('R', f)]: s.b.apply_tag(g, x, y)
-            i = s.b.get_char_count(); s.b.insert(s.b.get_end_iter(), '\n')
-            x, y = s.b.get_iter_at_offset(a), s.b.get_end_iter()
-            s.b.apply_tag(s.tag('R', l.segs[-1][1] if l.segs else ''), s.b.get_iter_at_offset(i), y); s.b.apply_tag(s.tag('P', l.ppr), x, y)
-            if l.origen is not None: s.b.apply_tag(s.tag('O', l.origen), x, y)
+        for l in s.doc.lineas or [D.Linea()]: s.volcar(s, l)
         s.b.place_cursor(s.b.get_start_iter()); s._marcas = None
 
-    def lineas(s):
-        r = []; it = s.b.get_start_iter()
-        while not it.is_end():
-            fin = it.copy(); fin.forward_line(); P, O = s.tag_de(it, 'P'), s.tag_de(it, 'O'); l = D.Linea(P.clave if P else '', [], O.clave if O else None)
-            while it.compare(fin) < 0:
-                e = it.copy()
-                if not e.forward_to_tag_toggle(None) or e.compare(fin) > 0: e = fin.copy()
-                R, K, L = (s.tag_de(it, c) for c in 'RKL'); t = s.b.get_slice(it, e, True)
-                t = t.rstrip('\r\n ') if e.compare(fin) == 0 else t
-                if t: l.segs.append((t, R.clave if R else '', K.obj if K else None, L.clave if L else None))
-                it = e
-            r.append(l); it = fin
-        return r
+    def volcar(s, ed, l):
+        """Pone un párrafo al final del editor, con sus etiquetas."""
+        b = ed.b; a = b.get_char_count()
+        for t, f, o, e in l.segs:
+            i = b.get_char_count()
+            if o: ed.poner_obj(b.get_end_iter(), o, False)
+            else: b.insert(b.get_end_iter(), t)
+            x, y = b.get_iter_at_offset(i), b.get_end_iter()
+            for g in ([s.tag('K', o)] if o else []) + ([s.tag('L', e)] if e else []) + [s.tag('R', f)]: b.apply_tag(g, x, y)
+        i = b.get_char_count(); b.insert(b.get_end_iter(), '\n'); x, y = b.get_iter_at_offset(a), b.get_end_iter()
+        b.apply_tag(s.tag('R', l.segs[-1][1] if l.segs else ''), b.get_iter_at_offset(i), y); b.apply_tag(s.tag('P', l.ppr), x, y)
+        if l.origen is not None: b.apply_tag(s.tag('O', l.origen), x, y)
 
     def guardar(s, ruta): guardar_atomico(ruta, lambda f: s.doc.escribir(s.lineas(), f))
 
@@ -562,245 +411,130 @@ class Texto(Pagina):
         try:
             if s.sucio: s._normalizar()
         finally: s.sucio = None; s._enter = False; s._guardia = False
-        s.h.cerrar(); s.sincronizar()
+        s.h.cerrar(); s.sincronizar(); s.automatico()
 
-    def _normalizar(s):
-        b = s.b; a, z = s.sucio; fin = b.get_end_iter(); u = fin.copy()
-        if not u.backward_char() or u.get_char() != '\n': 
-            al_final = b.get_iter_at_mark(b.get_insert()).is_end(); b.insert(fin, '\n'); z = b.get_char_count()
-            if al_final: i = b.get_end_iter(); i.backward_char(); b.place_cursor(i)      # el cursor va antes del salto, no después
-        if s.pend and z > a: s.poner(s.pend, a, min(z, b.get_char_count()))
-        it = b.get_iter_at_offset(min(a, b.get_char_count() - 1)); it.set_line_offset(0); pos = it.get_offset()
-        while True:                                    # objetos copiados sin su contenido
-            it = b.get_iter_at_offset(pos); f = it.copy(); f.forward_line(); m = it.copy()
-            while m.compare(f) < 0:
-                if m.get_char() == '￼' and not m.get_paintable() and not m.get_child_anchor():
-                    e = m.copy(); e.forward_char(); o = m.get_offset(); b.delete(m, e); m = b.get_iter_at_offset(o); f = m.copy()
-                    if not f.ends_line(): f.forward_to_line_end()
-                elif not m.forward_char(): break
-            it = b.get_iter_at_offset(pos); f = it.copy(); f.forward_line(); fo = f.get_offset()
-            P = O = None; x = it.copy()
-            while not x.is_end() and not P:         # lo pegado en varios renglones toma el estilo del párrafo donde cayó
-                P = s.tag_de(x, 'P'); O = s.tag_de(x, 'O')
-                if not x.forward_char(): break
-            P = P or s.tag('P', ''); s.poner(P, pos, fo)
-            if O: s.poner(O, pos, fo)
-            i = pos
-            while i < fo:
-                x = b.get_iter_at_offset(i)
-                if s.tag_de(x, 'R'): x.forward_to_tag_toggle(None); i = max(x.get_offset(), i + 1); continue
-                y = x.copy()
-                while y.compare(f) < 0 and not s.tag_de(y, 'R'):
-                    if not y.forward_char(): break
-                sig = s.tag_de(y, 'R') if y.compare(f) < 0 else None
-                ant = None
-                if i > pos: q = x.copy(); q.backward_char(); ant = s.tag_de(q, 'R')
-                s.poner(s.pend or ant or sig or s.tag('R', ''), i, y.get_offset()); i = max(y.get_offset(), i + 1)
-            if fo >= min(z, b.get_char_count()): break
-            pos = fo
-        s.pend = None
-        if s._enter: s._tras_enter()
 
-    def _tras_enter(s):
-        b = s.b; it = b.get_iter_at_mark(b.get_insert())
-        if it.get_line_offset() != 0 or it.get_line() == 0: return
-        ant = it.copy(); ant.backward_line(); P = s.tag_de(ant, 'P')
-        vacia = ant.get_chars_in_line() == 1
-        if vacia and it.ends_line() and s.doc.estilos.nivel(P.efectivo.get('num'), P.efectivo.get('nivel', 0)) is not None:
-            o = ant.get_offset(); b.delete(b.get_iter_at_offset(o), b.get_iter_at_offset(o + 1))      # Enter en un punto vacío sale de la lista
-            s.poner(s.tag('P', s._sin_lista(P.clave)), o, o + 1)
-        elif it.ends_line():
-            o = it.get_offset()
-            if P and s._tipo_lista(P.efectivo) == 'hecha': s.poner(s.tag('P', cambiar(P.clave, 'p', 'numPr', {}, {'ilvl': P.efectivo.get('nivel', 0), 'numId': s.doc.nueva_lista('casilla')})), o, o + 1)
-            if s.doc.estilos.nombre(P.clave).startswith(('heading', 'title', 'subtitle')): s.poner(s.tag('P', ''), o, o + 1); s.poner(s.tag('R', ''), o, o + 1)
-            elif 'pageBreakBefore' in P.clave: s.poner(s.tag('P', cambiar(P.clave, 'p', 'pageBreakBefore')), o, o + 1)
 
-    def _marca(s, b, it, m):
-        if m.get_name() not in ('insert', 'selection_bound') or s._guardia: return
-        if m.get_name() == 'insert': s.pend = None; s.sincronizar()
-        if it.is_end() and b.get_char_count() and not b.get_has_selection():       # el último salto es la marca final del párrafo
-            s._guardia = True; i = it.copy(); i.backward_char(); b.place_cursor(i); s._guardia = False
 
-    def accion(s, f):
-        if s.solo: return
-        s.b.begin_user_action()
-        try: return f()
-        finally: s.b.end_user_action(); s.v.grab_focus()
 
-    def _sel(s):
-        r = s.b.get_selection_bounds()
-        if r: return r[0].get_offset(), min(r[1].get_offset(), s.b.get_char_count())
-        i = s.b.get_iter_at_mark(s.b.get_insert()).get_offset(); return i, i
 
-    def _cada_parrafo(s, f):
-        """Cambia el pPr de los párrafos seleccionados con f(ppr, efectivo)."""
-        a, z = s._sel()
-        def g():
-            it = s.b.get_iter_at_offset(a); it.set_line_offset(0)
-            while True:
-                i = it.get_offset(); P = s.tag_de(it, 'P'); e = it.copy(); e.forward_line(); fin = e.get_offset()
-                s.poner(s.tag('P', f(P.clave if P else '', P.efectivo if P else {})), i, fin)
-                if fin >= z or e.is_end(): break
-                it = s.b.get_iter_at_offset(fin)
-        s.accion(g)
 
-    def _cada_corrida(s, f):
-        a, z = s._sel()
-        if a == z:
-            R, e = s._actual(); s.pend = s.tag('R', f(R, e)); s.v.grab_focus(); return
-        def g():
-            i = a
-            while i < z:
-                x = s.b.get_iter_at_offset(i); R, P = s.tag_de(x, 'R'), s.tag_de(x, 'P')
-                y = x.copy(); y.forward_to_tag_toggle(None); n = min(y.get_offset(), z)
-                r = R.clave if R else ''; s.poner(s.tag('R', f(r, {**P.efectivo, **s.tag('R', r).efectivo} if P else {})), i, n); i = n
-        s.accion(g)
 
-    def _actual(s):
-        """(rPr, formato efectivo) donde se va a escribir."""
-        a, z = s._sel(); x = s.b.get_iter_at_offset(a); P = s.tag_de(x, 'P')
-        if a == z and not x.starts_line(): x.backward_char()
-        R = s.pend or s.tag_de(x, 'R') or s.tag('R', '')
-        return R.clave, {**(P.efectivo if P else {}), **R.efectivo}
 
-    def alternar(s, n):
-        s.sincronizar(); w = s.v.get_root().get_focus() if s.v.get_root() else None
-        if isinstance(w, Celda): return w.alternar(n)
-        x = s._actual()[1].get(n, False); on = {'val': 'single'} if n == 'u' else {}; off = {'val': 'none' if n == 'u' else '0'}
-        def f(r, e):
-            r = cambiar(r, 'r', n)
-            if x: return cambiar(r, 'r', n, off) if {**{k: v for k, v in e.items() if k != n}, **s.tag('R', r).efectivo}.get(n) or s._de_estilo(n) else r
-            return cambiar(r, 'r', n, on)
-        s._cada_corrida(f)
 
-    def _de_estilo(s, n):
-        a = s._sel()[0]; P = s.tag_de(s.b.get_iter_at_offset(a), 'P'); return bool(P and P.efectivo.get(n))
 
-    def tam(s, d=0, fijo=None):
-        def f(r, e):
-            v = fijo or max(6, min(e.get('sz', 11) + d, 96)); return cambiar(cambiar(r, 'r', 'sz', {'val': int(v * 2)}), 'r', 'szCs', {'val': int(v * 2)})
-        s._cada_corrida(f)
 
-    def letra(s, n): s._cada_corrida(lambda r, e: cambiar(r, 'r', 'rFonts', {'ascii': n, 'hAnsi': n, 'cs': n}))
-    def color(s, c): s._cada_corrida(lambda r, e: cambiar(r, 'r', 'color', {'val': c} if c else None))
-    def resaltar(s, c): s._cada_corrida(lambda r, e: cambiar(cambiar(r, 'r', 'shd'), 'r', 'highlight', {'val': c} if c else None))
-    def limpiar_formato(s): s._cada_corrida(lambda r, e: '')
-    def alinear(s, j): s._cada_parrafo(lambda p, e: cambiar(p, 'p', 'jc', {'val': j} if j != 'left' else None))
-    def sombrear(s, c): s._cada_parrafo(lambda p, e: cambiar(p, 'p', 'shd', {'val': 'clear', 'color': 'auto', 'fill': c} if c else None))
 
-    def vertical(s, v):
-        """Superíndice o subíndice; si ya lo tiene, lo quita."""
-        x = s._actual()[1].get('vert') == v; s._cada_corrida(lambda r, e: cambiar(r, 'r', 'vertAlign', None if x else {'val': v}))
 
     def ver_regla(s): v = not s.rh.get_visible(); s.rh.set_visible(v); s.rv.set_visible(v)
 
-    def estilo(s, n):
-        i = s.doc.estilo(n) if n else None
-        s._cada_parrafo(lambda p, e: cambiar(s._sin_lista(p) if n else p, 'p', 'pStyle', {'val': i} if i else None))
 
-    def _sin_lista(s, p):
-        p = cambiar(p, 'p', 'numPr')
-        if s.doc.estilos.parrafo(p).get('num', '0') != '0': p = cambiar(p, 'p', 'pStyle')
-        return cambiar(p, 'p', 'ind') if 'w:hanging' in p else p
 
-    def _tipo_lista(s, e):
-        l = s.doc.estilos.nivel(e.get('num'), e.get('nivel', 0))
-        t = D.val(l.find(qn('w:lvlText'))) if l is not None else None
-        return None if l is None else {'☐': 'casilla', '☑': 'hecha', '☒': 'hecha'}.get(t, 'bullet') if D.val(l.find(qn('w:numFmt'))) == 'bullet' else 'decimal'
 
-    def lista(s, tipo):
-        it = s.b.get_iter_at_offset(s._sel()[0]); P = s.tag_de(it, 'P')
-        if P and s._tipo_lista(P.efectivo) in (tipo, 'hecha' if tipo == 'casilla' else tipo): return s._cada_parrafo(lambda p, e: s._sin_lista(p))
-        n = None; it.set_line_offset(0)
-        if it.backward_line():
-            A = s.tag_de(it, 'P')
-            if A and s._tipo_lista(A.efectivo) == tipo: n = A.efectivo['num']          # continúa la lista de arriba
-        n = n or s.doc.nueva_lista(tipo)
-        s._cada_parrafo(lambda p, e: cambiar(s._sin_lista(p), 'p', 'numPr', {}, {'ilvl': 0, 'numId': n}))
 
-    def _nivel(s, d):
-        def f(p, e):
-            if s._tipo_lista(e) is None: return p
-            return cambiar(cambiar(p, 'p', 'ind'), 'p', 'numPr', {}, {'ilvl': min(max(e.get('nivel', 0) + d, 0), 8), 'numId': e['num']})
-        s._cada_parrafo(f)
 
-    def _tecla(s, c, k, cod, m):
-        if k in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab) and s.v.has_focus() and not m & MANDO:
-            it = s.b.get_iter_at_offset(s._sel()[0]); P = s.tag_de(it, 'P')
-            if P and s._tipo_lista(P.efectivo) and (it.starts_line() or s.b.get_has_selection()): s._nivel(-1 if k == Gdk.KEY_ISO_Left_Tab else 1); return True
-        if k in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and m & Gdk.ModifierType.SHIFT_MASK and s.v.has_focus():
-            s.accion(lambda: (s.b.delete_selection(False, True), s.b.insert_at_cursor(' '))); return True
-        return False
 
-    def marcas(s):
-        if s._marcas is None:
-            ps, it = [], s.b.get_start_iter()
-            for _ in range(s.b.get_line_count() - 1):
-                P = s.tag_de(it, 'P'); ps.append(P.efectivo if P else {}); it.forward_line()
-            s._marcas = s.doc.estilos.marcas(ps) if any('num' in p for p in ps) else []
-        return s._marcas
 
     # ----- objetos -----
-    def poner_obj(s, it, o, etiquetar=True):
-        i = it.get_offset()
-        if o.tipo == 'tabla':
-            s.v.add_child_at_anchor(Tabla(s, o.elems[0]), s.b.create_child_anchor(it))
-        elif o.tipo == 'bloque' and I.es_indice(o.elems[0]):
-            s.v.add_child_at_anchor(I.Indice(s, o), s.b.create_child_anchor(it))
-        else:
-            p = None
-            if o.tipo == 'imagen':
-                try: p = Foto(Gdk.Texture.new_from_bytes(GLib.Bytes.new(o.datos)), *o.tam, s)
-                except (GLib.Error, TypeError): pass
-            elif o.tipo == 'comentario': p = Globo(s.v)
-            s.b.insert_paintable(it, p or Ficha(s.v, o.etiqueta or {'bloque': 'Contenido protegido', 'invisible': ' '}.get(o.tipo, '…')))
-        if etiquetar: s.poner(s.tag('K', o), i, i + 1)
 
-    def insertar(s, o, aparte=False):
-        def f():
-            s.b.delete_selection(False, True); it = s.b.get_iter_at_mark(s.b.get_insert())
-            if aparte and not it.starts_line(): s.b.insert(it, '\n'); it = s.b.get_iter_at_mark(s.b.get_insert())
-            i = it.get_offset(); s.poner_obj(it, o)
-            if aparte:
-                s.b.insert(s.b.get_iter_at_offset(i + 1), '\n'); s.poner(s.tag('P', ''), i, i + 2); s.b.place_cursor(s.b.get_iter_at_offset(i + 2))
-            s._enter = False
-        s.accion(f)
 
-    def insertar_imagen(s, ruta):
-        try: s.insertar(s.doc.imagen(ruta))
-        except Exception: s.avisar('Esa imagen no se puede usar (prueba con PNG o JPG)')
 
-    def insertar_tabla(s, f=3, c=3): s.insertar(s.doc.tabla(f, c), True)
-    def insertar_salto(s): s.insertar(s.doc.salto(), True)
+    def insertar_tabla(s, f=3, c=3):
+        if s.celda: return s.avisar('No se puede poner una tabla dentro de otra')
+        o = s.doc.tabla(f, c); s.insertar(o, True); w = next((w for w in s.tablas() if getattr(w, 'e', None) is o.elems[0]), None)
+        if w and w.celdas: GLib.idle_add(lambda: w.celdas and w.celdas[0].grab_focus() and False)
 
-    def enlace(s, url):
-        if '://' not in url and not url.startswith('mailto:'): url = ('mailto:' if '@' in url else 'https://') + url
-        e = s.doc.enlace(url); a, z = s._sel()
-        def f():
-            i, j = a, z
-            if i == j: s.b.insert_at_cursor(url); j = i + len(url)
-            s.poner(s.tag('L', e), i, j)
-        s.accion(f)
+    def _foco(s):
+        if s.celda: s.celda.t.elegir([]); s.celda = None
+        s.sincronizar()
 
-    def _clic(s, g, n, x, y):
-        bx, by = s.v.window_to_buffer_coords(Gtk.TextWindowType.WIDGET, int(x), int(y)); li = s.v.get_line_at_y(by)[0]
-        if li.get_line() < len(s.marcas()) and s.marcas()[li.get_line()] in ('☐', '☑', '☒') and 0 < s.v.get_iter_location(li).x - bx < 30 * s.escala and s.palomear(li.get_line()): return
-        ok, it = s.v.get_iter_at_location(bx, by); K = s.tag_de(it, 'K') if ok else None
-        if K and K.obj.tipo == 'comentario' and not s.solo: s.b.place_cursor(it); return s.comentar(K.obj)
-        if K and N.ident(K.obj) and not s.solo: s.b.place_cursor(it); return s.nota_pie(K.obj)
-        if not g.get_current_event_state() & MANDO: return
-        ok, it = s.v.get_iter_at_location(*s.v.window_to_buffer_coords(Gtk.TextWindowType.WIDGET, int(x), int(y))); L = s.tag_de(it, 'L') if ok else None
-        if L and L.clave.url.split(':')[0].lower() in ('http', 'https', 'mailto'): Gtk.UriLauncher(uri=L.clave.url).launch(s.get_root(), None, None)
+    def donde(s, e):
+        """Posición en el texto de la tabla con ese elemento."""
+        for t in list(s.tags.values()):
+            if t.clase == 'K' and t.obj.elems and t.obj.elems[0] is e:
+                i = s.b.get_start_iter()
+                if i.has_tag(t) or i.forward_to_tag_toggle(t): return i.get_offset()
+        return None
 
-    def _pegar(s, v):
-        c = v.get_clipboard(); f = c.get_formats()
-        if f.contain_gtype(Gdk.Texture) and not f.contain_gtype(GObject.TYPE_STRING) and not f.contain_gtype(Gtk.TextBuffer):
-            v.stop_emission_by_name('paste-clipboard')
-            def listo(c, r):
-                try: t = c.read_texture_finish(r)
-                except GLib.Error: return
-                with tempfile.NamedTemporaryFile(suffix='.png') as a: t.save_to_png(a.name); s.insertar_imagen(a.name)
-            c.read_texture_async(None, listo)
+    def salir_de_tabla(s, t, d):
+        o = s.donde(t.e)
+        if o is None: return
+        i = s.b.get_iter_at_offset(o)
+        if not (i.forward_line() and not i.is_end() if d > 0 else i.backward_line()): return
+        if d < 0 and not i.ends_line(): i.forward_to_line_end()
+        s.b.place_cursor(i); s.v.grab_focus(); s.v.scroll_mark_onscreen(s.b.get_insert())
+
+    def quitar_tabla(s, t):
+        o = s.donde(t.e); s.celda = None
+        if o is not None: s.accion(lambda: (s.b.delete(s.b.get_iter_at_offset(o), s.b.get_iter_at_offset(o + 1)), s.b.place_cursor(s.b.get_iter_at_offset(o))))
+
+    def con_tabla(s, f):
+        """f(tabla, celda) si el cursor está en una tabla."""
+        c = s.celda
+        if c and not s.solo and c.get_root(): f(c.t, c.tc)
+        else: s.avisar('Pon el cursor en una celda')
+
+    def mover_parrafo(s, d):
+        """Sube (-1) o baja (1) los párrafos elegidos."""
+        if s.celda: return
+        a, z = s._sel(); i, f = s.b.get_iter_at_offset(a), s.b.get_iter_at_offset(z); i.set_line_offset(0)
+        if f.starts_line() and z > a: f.backward_char()
+        f.forward_line(); v = i.copy() if d < 0 else f.copy()
+        if not (v.backward_line() if d < 0 else not v.is_end()): return
+        w = v.copy(); w.forward_line(); x, y, n = v.get_offset(), w.get_offset(), w.get_offset() - v.get_offset(); ini, fin = i.get_offset(), f.get_offset(); largo = s.b.get_iter_at_offset(z).get_offset() - a
+        def g():
+            tr = s.h.copiar(s.b.get_iter_at_offset(x), s.b.get_iter_at_offset(y)); s.b.delete(s.b.get_iter_at_offset(x), s.b.get_iter_at_offset(y)); s.h.pegar(fin - n if d < 0 else ini, tr)
+            q = a - n if d < 0 else a + n; s.b.select_range(s.b.get_iter_at_offset(q + largo), s.b.get_iter_at_offset(q)); s._enter = False
+        s.accion(g)
+
+    def poner_hoja(s, w, h, margenes, color):
+        s.doc.poner_hoja(w, h, margenes); s.doc.pintar_pagina(color); s.hoja_px = s.doc.medidas(); s.celda = None; s.encabezados(); s.membrete1, s.membrete = s._membrete(True), s._membrete(False); s._hoja()
+        for t in s.tablas(): t.armar()
+        s.repintar(); s.modificado = True
+        if s.rh.ancho: s.estrecho = None; s.acomodar(s.rh.ancho)
+
+    def dialogo_enlace(s): V.enlace(s, s.celda or s)
+
+    # ----- acciones y menús -----
+    def acciones(s):
+        g = Gio.SimpleActionGroup(); s.insert_action_group('doc', g); s.ac = {}; ed = lambda: s.celda or s; T = s.con_tabla
+        def pon(n, f, tipo=None, libre=False):
+            x = Gio.SimpleAction.new(n, GLib.VariantType('s') if tipo else None); x.connect('activate', lambda _, v: f(v.get_string()) if tipo else f()) if libre else x.connect('activate', lambda _, v: None if s.solo else f(v.get_string()) if tipo else f()); g.add_action(x); s.ac[n] = x
+        luego = lambda f: lambda: GLib.timeout_add(150, lambda: f() and False) and None
+        for n, f in {'imagen': lambda: s.pedir_imagen(), 'enlace': s.dialogo_enlace, 'quitar-enlace': lambda: ed().quitar_enlace(), 'linea': lambda: ed().linea_horizontal(), 'salto': s.insertar_salto, 'simbolos': lambda: V.simbolos(s), 'emoji': luego(lambda: ed().v.emit('insert-emoji')), 'fecha': s.fecha, 'nota-pie': luego(lambda: s.nota_pie()), 'comentar': luego(lambda: s.comentar()), 'indice': s.tabla_contenido,
+                     'encabezado': luego(lambda: E.dialogo(s)), 'tachado': lambda: s.alternar('strike'), 'super': lambda: s.vertical('superscript'), 'sub': lambda: s.vertical('subscript'), 'parrafo': lambda: V.parrafo(s, ed()), 'reiniciar': lambda: ed().estilo_lista(None, True), 'estilo-igual': lambda: ed().estilo_igual(), 'limpiar': s.limpiar_formato, 'pegar-simple': lambda: ed().pegar_simple(), 'subir': lambda: s.mover_parrafo(-1), 'bajar': lambda: s.mover_parrafo(1),
+                     'hoja': lambda: V.hoja(s), 'im-recortar': lambda: ed().recortar_imagen(), 'im-tam': lambda: V.tam_imagen(s, ed()), 'im-cambiar': lambda: s.get_root().pedir_imagen(ed().reemplazar_imagen, 'Cambiar imagen'), 'im-alt': lambda: V.descripcion(s, ed()), 'im-original': lambda: ed().original_imagen(),
+                     'tb-arriba': lambda: T(lambda t, c: t.agregar_fila(c, True)), 'tb-abajo': lambda: T(lambda t, c: t.agregar_fila(c)), 'tb-izq': lambda: T(lambda t, c: t.agregar_col(c, True)), 'tb-der': lambda: T(lambda t, c: t.agregar_col(c)), 'tb-xfila': lambda: T(lambda t, c: t.quitar_fila(c)), 'tb-xcol': lambda: T(lambda t, c: t.quitar_col(c)), 'tb-quitar': lambda: T(lambda t, c: t.quitar()),
+                     'tb-unir': lambda: T(lambda t, c: t.combinar()), 'tb-separar': lambda: T(lambda t, c: t.separar(c)), 'tb-igualar': lambda: T(lambda t, c: t.igualar()), 'tb-az': lambda: T(lambda t, c: t.ordenar(c)), 'tb-za': lambda: T(lambda t, c: t.ordenar(c, True)), 'tb-titulo': lambda: T(lambda t, c: (t.titulo(not t.titulo()), s.avisar('La primera fila se repetirá en cada hoja' if t.titulo() else 'La primera fila ya no se repite')))}.items(): pon(n, (lambda f=f: s.avisar('Eso no se puede dentro de una tabla') if s.celda else f()) if n in ('salto', 'nota-pie', 'indice', 'subir', 'bajar') else f)
+        for n, f in {'im-guardar': lambda: ed().guardar_imagen(), 'reemplazar': lambda: s.get_root().abrir_busqueda(True), 'contar': lambda: V.contar(s), 'orto': s.ortografia, 'auto': s.alternar_auto, 'regla': s.ver_regla, 'esquema': lambda: s.ver_panel(not s.panel.get_visible())}.items(): pon(n, f, libre=True)
+        for n, f in {'alinear': s.alinear, 'lista': s.lista, 'lista-como': lambda v: ed().estilo_lista(v), 'mayus': lambda v: ed().mayus(v), 'im-girar': lambda v: ed().girar_imagen(v), 'tb-vertical': lambda v: T(lambda t, c: t.vertical(c, v)), 'columnas': lambda v: s.columnas(int(v))}.items(): pon(n, f, True)
+        pon('exportar', lambda v: s.get_root().exportar(v), True, True)
+
+    @staticmethod
+    def _menu(*secciones):
+        m = Gio.Menu()
+        for l in secciones:
+            q = Gio.Menu()
+            for t, a in l: q.append_submenu(t, a) if isinstance(a, Gio.Menu) else q.append(t, 'doc.' + a)
+            m.append_section(None, q)
+        return m
+
+    def menu_tabla(s):
+        M = s._menu; return M([('Filas y columnas', M([('Fila arriba', 'tb-arriba'), ('Fila abajo', 'tb-abajo')], [('Columna a la izquierda', 'tb-izq'), ('Columna a la derecha', 'tb-der')])), ('Eliminar', M([('Fila', 'tb-xfila'), ('Columna', 'tb-xcol'), ('Tabla', 'tb-quitar')]))],
+            [('Combinar celdas', 'tb-unir'), ('Separar celdas', 'tb-separar')], [('Texto en la celda', M([('Arriba', "tb-vertical('top')"), ('Al centro', "tb-vertical('center')"), ('Abajo', "tb-vertical('bottom')")])), ('Ordenar por esta columna', M([('De la A a la Z', 'tb-az'), ('De la Z a la A', 'tb-za')])), ('Columnas del mismo ancho', 'tb-igualar'), ('Repetir la primera fila en cada hoja', 'tb-titulo')])
+
+    def menu_mas(s):
+        M = s._menu; return M(
+            [('Insertar', M([('Imagen…', 'imagen'), ('Enlace…', 'enlace'), ('Comentario…', 'comentar'), ('Nota al pie…', 'nota-pie')], [('Línea horizontal', 'linea'), ('Salto de página', 'salto'), ('Tabla de contenido', 'indice'), ('Encabezado y pie…', 'encabezado')], [('Símbolos…', 'simbolos'), ('Emoji', 'emoji'), ('Fecha de hoy', 'fecha')])),
+             ('Formato', M([('Texto', M([('Tachado', 'tachado'), ('Superíndice', 'super'), ('Subíndice', 'sub')], [('MAYÚSCULAS', "mayus('may')"), ('minúsculas', "mayus('min')"), ('Cada Palabra', "mayus('tit')")])), ('Párrafo…', 'parrafo'), ('Estilo de lista', M([(t, "lista-como('%s')" % v) for t, v in LISTAS], [('Empezar la numeración aquí', 'reiniciar')]))], [('Subir párrafo', 'subir'), ('Bajar párrafo', 'bajar')], [('Actualizar el estilo con este formato', 'estilo-igual'), ('Pegar sin formato', 'pegar-simple'), ('Quitar formato', 'limpiar')])),
+             ('Tabla', s.menu_tabla()), ('Página', M([('Configurar página…', 'hoja'), ('Columnas', M([('Una', "columnas('1')"), ('Dos', "columnas('2')"), ('Tres', "columnas('3')")]))]))],
+            [('Buscar y reemplazar…', 'reemplazar'), ('Contar palabras', 'contar'), ('Formato automático al escribir', 'auto'), ('Regla', 'regla'), ('Esquema', 'esquema')],
+            [('Exportar como', M([(t, "exportar('%s')" % e) for t, e in (('OpenDocument (.odt)', 'odt'), ('Texto enriquecido (.rtf)', 'rtf'), ('Texto simple (.txt)', 'txt'), ('Página web (.html)', 'html'), ('Libro electrónico (.epub)', 'epub'))]))])
+
+    def alternar_auto(s): s.auto_on = not s.auto_on; s.avisar('Formato automático ' + ('activado' if s.auto_on else 'desactivado'))
+
+    def fecha(s):
+        t = time.localtime(); s.escribir('%d de %s de %d' % (t.tm_mday, 'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split()[t.tm_mon - 1], t.tm_year))
 
     # ----- interfaz común -----
     def deshacer(s): return not s.solo and s.h.mover(s.h.hechos, s.h.deshechos)
@@ -810,53 +544,127 @@ class Texto(Pagina):
     def tecla(s, a):
         if a in ('b', 'i', 'u', 'strike'): s.alternar(a)
         elif a in ('mas', 'menos'): s.tam(1 if a == 'mas' else -1)
-        elif a.startswith('estilo'): s.estilo(ESTILOS[int(a[6:])][1] if int(a[6:]) < 1 else ESTILOS[int(a[6:]) + 1][1])
+        elif a.startswith('estilo'): s.estilo('heading ' + a[6:] if a != 'estilo0' else None)
         else: return False
         return True
 
-    def buscar(s, t, d=1):
-        if not t: return None
-        F = Gtk.TextSearchFlags.CASE_INSENSITIVE | Gtk.TextSearchFlags.TEXT_ONLY; a, z = s._sel()
-        it = s.b.get_iter_at_offset(a if d == 0 else z if d > 0 else a)
-        r = it.backward_search(t, F, None) if d < 0 else it.forward_search(t, F, None)
-        if not r: r = s.b.get_end_iter().backward_search(t, F, None) if d < 0 else s.b.get_start_iter().forward_search(t, F, None)
-        if not r: return False
-        s.b.select_range(r[-2], r[-1]); s.v.scroll_to_mark(s.b.get_insert(), .15, False, 0, 0); return True
+    def editores(s):
+        """El cuerpo y las celdas, con su lugar en el texto."""
+        yield (), s
+        for w in s.tablas():
+            if isinstance(w, Tabla):
+                o = s.donde(w.e)
+                if o is not None:
+                    for k, c in enumerate(w.celdas): yield (o, k), c
 
-    def palabras(s):
-        a, z = s._sel(); i, f = (s.b.get_bounds() if a == z else (s.b.get_iter_at_offset(a), s.b.get_iter_at_offset(z)))
-        n = sum(any(c.isalnum() for c in p) for p in s.b.get_text(i, f, False).split()); return '{:,} palabra{}{}'.format(n, '' if n == 1 else 's', '' if a == z else ' en la selección')
+    def hallazgos(s, t):
+        o = s.busca_op; e = re.escape(t); e = r'(?<!\w)%s(?!\w)' % e if o['palabra'] else e; e = re.compile(e, 0 if o['mayus'] else re.I)
+        return sorted(((*k, m.start()), n, ed, m.start(), m.end()) for n, (k, ed) in enumerate(s.editores()) for m in e.finditer(ed.b.get_slice(*ed.b.get_bounds(), True)))
+
+    def _clave(s):
+        ed = s.celda or s; a, z = ed._sel(); k = next((k for k, e in s.editores() if e is ed), ()); return (*k, a), (*k, z)
+
+    def limpiar_busqueda(s):
+        t = s.b.get_tag_table().lookup('hallado')
+        if t: [e.b.remove_tag(t, *e.b.get_bounds()) for _, e in s.editores()]
+
+    def buscar(s, t, d=1):
+        s.limpiar_busqueda(); s.cuantos = (0, 0)
+        if not t: return None
+        l = s.hallazgos(t)
+        if not l: return False
+        g = s.b.get_tag_table().lookup('hallado') or s.b.create_tag('hallado', background_rgba=rgba('F9F06B'), foreground_rgba=rgba('241F31')); g.set_priority(s.b.get_tag_table().get_size() - 1)
+        for _, _, ed, a, z in l[:2000]: ed.b.apply_tag(g, ed.b.get_iter_at_offset(a), ed.b.get_iter_at_offset(z))
+        a, z = s._clave(); n = next((i for i, x in enumerate(l) if x[0] >= (a if d == 0 else z)), 0) if d >= 0 else next((i for i in reversed(range(len(l))) if l[i][0] < a), len(l) - 1); _, _, ed, i, f = l[n]; s.cuantos = (n + 1, len(l))
+        s.celda = ed if ed is not s else None; ed.b.select_range(ed.b.get_iter_at_offset(i), ed.b.get_iter_at_offset(f))
+        if ed is s: s.v.scroll_to_mark(s.b.get_insert(), .15, False, 0, 0)
+        else: s.v.scroll_to_iter(s.b.get_iter_at_offset(s.donde(ed.t.e)), .15, False, 0, 0); s._a_la_vista(ed)
+        return True
+
+    def _a_la_vista(s, w):
+        def f():
+            ok, r = w.compute_bounds(s.scroll); va = s.scroll.get_vadjustment()
+            if ok and not 0 <= r.get_y() <= s.scroll.get_height() - 40: va.set_value(va.get_value() + r.get_y() - 80)
+            return False
+        GLib.timeout_add(80, f)
+
+    @staticmethod
+    def _cambia(ed, a, z, t):
+        x = ed.b.get_iter_at_offset(a); tags = [g for g in x.get_tags() if getattr(g, 'clase', '') in ('R', 'L')]; ed.b.delete(x, ed.b.get_iter_at_offset(z)); ed.b.insert(ed.b.get_iter_at_offset(a), t)
+        for g in tags: ed.poner(g, a, a + len(t))
+
+    def reemplazar(s, t, nuevo, todo=False):
+        """Cambia el hallazgo elegido y pasa al siguiente, o todos. Devuelve cuántos cambió."""
+        if not t or s.solo: return 0
+        l = s.hallazgos(t); w = s.get_root().get_focus() if s.get_root() else None; s.limpiar_busqueda()
+        if not todo:
+            ed = s.celda or s; a, z = ed._sel(); l = [x for x in l if x[2] is ed and (x[3], x[4]) == (a, z)]
+        for ed in {id(x[2]): x[2] for x in l}.values():
+            def f(ed=ed):
+                for _, _, e, a, z in reversed(l):
+                    if e is ed: s._cambia(e, a, z, nuevo)
+                if not todo: ed.b.place_cursor(ed.b.get_iter_at_offset(l[0][3] + len(nuevo)))
+            ed._ult = None; auto, s.auto_on = s.auto_on, False; ed.accion(f); s.auto_on = auto
+        if w: w.grab_focus()
+        if not todo: s.buscar(t)
+        return len(l)
+
+    def todo_texto(s): return '\n'.join(e.b.get_text(*e.b.get_bounds(), False) for _, e in s.editores())
 
     def herramientas(s, b):
-        e = lambda: s._actual()[1]; B = b.boton
+        ed = lambda: s.celda or s; e = lambda: ed()._actual()[1]; B = b.boton; T = s.con_tabla; hl = lambda c: s.resaltar(c)
         B('buscar', 'oficina-buscar-symbolic', 'Buscar (Ctrl+F)', lambda: s.activate_action('win.buscar', None)); B('des', 'oficina-deshacer-symbolic', 'Deshacer (Ctrl+Z)', s.deshacer); B('reh', 'oficina-rehacer-symbolic', 'Rehacer (Ctrl+Shift+Z)', s.rehacer); B('imprimir', 'oficina-imprimir-symbolic', 'Imprimir (Ctrl+P)', lambda: s.activate_action('win.imprimir', None))
-        B('orto', 'oficina-ortografia-symbolic', 'Revisar ortografía', s.ortografia, True); B('brocha', 'oficina-brocha-symbolic', 'Copiar formato', s.tomar_formato, True); b.menu('zoom', 'Zoom', lambda c: menu_zoom(s, c), ancho=5); b.separar()
-        b.menu('estilo', 'Estilo', lambda c: opciones([('<span weight="%s" size="%s">%s</span>' % ('bold' if i else 'normal', ['medium', 'x-large', 'large', 'medium', 'small'][i], t), k) for i, (t, k) in enumerate(ESTILOS)], s._estilo_actual(), s.estilo, c), ancho=9); b.separar()
+        B('orto', 'oficina-ortografia-symbolic', 'Revisar ortografía', s.ortografia, True); B('brocha', 'oficina-brocha-symbolic', 'Copiar formato', lambda: ed().tomar_formato(), True); b.menu('zoom', 'Zoom', lambda c: menu_zoom(s, c), ancho=5); b.separar()
+        b.menu('estilo', 'Estilo', lambda c: opciones([('<span %s>%s</span>' % (VISTA_ESTILO.get(k, 'size="small" weight="bold"'), t), k) for t, k in ESTILOS], s._estilo_actual(), s.estilo, c, 420), ancho=9); b.separar()
         b.menu('letra', 'Letra', lambda c: menu_letra(s.familias, e().get('fuente'), s.letra, c), ancho=8); b.separar()
-        B('menos', 'oficina-menos-symbolic', 'Letra más chica (Ctrl+[)', lambda: s.tam(-1)); b.menu('tam', 'Tamaño', lambda c: menu_tam(e().get('sz'), lambda t: s.tam(fijo=t), c), ancho=2).set_always_show_arrow(False); b.p['tam'].add_css_class('numero'); B('mast', 'oficina-mas-symbolic', 'Letra más grande (Ctrl+])', lambda: s.tam(1)); b.separar()
-        for n, i, t in (('b', 'bold', 'Negrita (Ctrl+B)'), ('i', 'italic', 'Cursiva (Ctrl+I)'), ('u', 'underline', 'Subrayado (Ctrl+U)'), ('strike', 'strikethrough', 'Tachado')): B(n, 'oficina-%s-symbolic' % i, t, lambda n=n: s.alternar(n), True)
-        B('super', 'oficina-superindice-symbolic', 'Superíndice', lambda: s.vertical('superscript'), True); B('sub', 'oficina-subindice-symbolic', 'Subíndice', lambda: s.vertical('subscript'), True)
-        b.tinte('color', 'Color del texto', lambda c: paleta(COLORES, lambda x: (c(), s.color(x))), 'oficina-letra-symbolic'); hl = {v: k for _, k, v in MARCAS}; b.tinte('marca', 'Resaltar', lambda c: paleta([(n, v) for n, _, v in MARCAS], lambda x: (c(), s.resaltar(hl[x]))), 'oficina-resaltador-symbolic'); b.separar()
-        B('enlace', 'oficina-enlace-symbolic', 'Poner enlace', lambda: s.pedir_enlace()); B('nota', 'oficina-comentario-symbolic', 'Comentario', s.comentar); B('notapie', 'oficina-notapie-symbolic', 'Nota al pie', lambda: s.nota_pie()); B('imagen', 'oficina-imagen-symbolic', 'Insertar imagen', lambda: s.pedir_imagen()); B('tabla', 'oficina-tabla-symbolic', 'Insertar tabla', s.insertar_tabla); B('salto', 'oficina-salto-symbolic', 'Salto de página', s.insertar_salto)
+        B('menos', 'oficina-menos-symbolic', 'Letra más chica (Ctrl+[)', lambda: s.tam(-1)); b.menu('tam', 'Tamaño', s._menu_tam, ancho=2).set_always_show_arrow(False); b.p['tam'].add_css_class('numero'); B('mast', 'oficina-mas-symbolic', 'Letra más grande (Ctrl+])', lambda: s.tam(1)); b.separar()
+        for n, i, t in (('b', 'bold', 'Negrita (Ctrl+B)'), ('i', 'italic', 'Cursiva (Ctrl+I)'), ('u', 'underline', 'Subrayado (Ctrl+U)'), ('strike', 'strikethrough', 'Tachado (Alt+Shift+5)')): B(n, 'oficina-%s-symbolic' % i, t, lambda n=n: s.alternar(n), True)
+        B('super', 'oficina-superindice-symbolic', 'Superíndice (Ctrl+.)', lambda: s.vertical('superscript'), True); B('sub', 'oficina-subindice-symbolic', 'Subíndice (Ctrl+,)', lambda: s.vertical('subscript'), True)
+        b.tinte('color', 'Color del texto', lambda c: paleta_grande(lambda x: (c(), s.color(x)), 'Automático', s), 'oficina-letra-symbolic'); b.tinte('marca', 'Resaltar', lambda c: paleta_grande(lambda x: (c(), hl(x)), 'Sin resaltar', s), 'oficina-resaltador-symbolic'); b.separar()
+        B('enlace', 'oficina-enlace-symbolic', 'Enlace (Ctrl+K)', s.dialogo_enlace); B('nota', 'oficina-comentario-symbolic', 'Comentario (Ctrl+Alt+M)', lambda: ed().comentar()); B('notapie', 'oficina-notapie-symbolic', 'Nota al pie (Ctrl+Alt+F)', lambda: s.nota_pie()); B('imagen', 'oficina-imagen-symbolic', 'Insertar imagen', lambda: s.pedir_imagen())
+        def cuadro(c): q = Cuadricula(lambda f, k: (c(), s.insertar_tabla(f, k))); return caja(q, q.letrero, vertical=True)
+        b.menu('tabla', 'Insertar tabla', cuadro, 'oficina-tabla-symbolic').set_always_show_arrow(False); B('salto', 'oficina-salto-symbolic', 'Salto de página (Ctrl+Intro)', s.insertar_salto)
         B('indice', 'oficina-indice-symbolic', 'Insertar o poner al día la tabla de contenido', s.tabla_contenido)
         b.menu('columnas', 'Columnas', lambda c: opciones([('Una columna', 1), ('Dos columnas', 2), ('Tres columnas', 3)], s.doc.columnas(), s.columnas, c), 'oficina-columnas-symbolic').set_always_show_arrow(False)
         b.menu('pie', 'Número de página, encabezado y pie', lambda c: opciones([('Número de página abajo al centro', 'center'), ('Número de página abajo a la derecha', 'right'), ('Encabezado y pie de página…', 'editar')], None, lambda k: s.pie_numero(k) if k != 'editar' else GLib.timeout_add(150, lambda: E.dialogo(s) and False), c), 'oficina-numeropagina-symbolic').set_always_show_arrow(False); b.separar()
-        b.menu('alinear', 'Alineación', lambda c: fila(*[boton('oficina-%s-symbolic' % i, t, lambda k=k: (c(), s.alinear(k))) for k, i, t in (('left', 'left', 'Izquierda'), ('center', 'center', 'Centro'), ('right', 'right', 'Derecha'), ('both', 'fill', 'Justificado'))]), 'oficina-left-symbolic')
-        b.menu('interlinea', 'Interlineado', lambda c: opciones([('Sencillo', 1.0), ('1.15', 1.15), ('1.5', 1.5), ('Doble', 2.0), ('Espacio antes del párrafo', ('before',)), ('Espacio después del párrafo', ('after',))], round(e().get('line', 240) / 240, 2) if e().get('lineRule', 'auto') == 'auto' else None, s.interlineado, c), 'oficina-interlineado-symbolic').set_always_show_arrow(False)
-        b.tinte('fondo', 'Fondo del párrafo', lambda c: paleta(FONDOS, lambda x: (c(), s.sombrear(x))), 'oficina-relleno-symbolic')
+        # solo con una imagen elegida
+        med = lambda c: opciones([('%d %% del ancho' % p, p) for p in (25, 50, 75, 100)] + [('Tamaño original', 0), ('Otro tamaño…', -1)], None, lambda p: s.ac['im-tam'].activate(None) if p < 0 else ed().original_imagen() if not p else ed().tam_imagen(w=ed().ancho_util() * p / 100), c)
+        B('im-recortar', 'oficina-recortar-symbolic', 'Recortar', lambda: ed().recortar_imagen()); b.menu('im-tam', 'Tamaño de la imagen', med, 'oficina-tamimagen-symbolic')
+        b.menu('im-girar', 'Girar', lambda c: opciones([('A la derecha', 'der'), ('A la izquierda', 'izq'), ('Voltear horizontalmente', 'h'), ('Voltear verticalmente', 'v')], None, lambda k: ed().girar_imagen(k), c), 'oficina-rotar-symbolic')
+        b.tinte('im-borde', 'Borde de la imagen', lambda c: paleta_grande(lambda x: (c(), ed().bordear_imagen(x)), 'Sin borde', s), 'oficina-borde-symbolic'); B('im-cambiar', 'oficina-cambiarimagen-symbolic', 'Cambiar por otra imagen', lambda: s.ac['im-cambiar'].activate(None)); B('im-quitar', 'oficina-quitar-symbolic', 'Quitar la imagen', lambda: ed().quitar_imagen())
+        # solo dentro de una tabla
+        F = lambda n: lambda: s.ac[n].activate(None)
+        b.menu('tb-filas', 'Filas y columnas', lambda c: opciones([('Fila arriba', F('tb-arriba')), ('Fila abajo', F('tb-abajo')), ('Columna a la izquierda', F('tb-izq')), ('Columna a la derecha', F('tb-der')), ('Quitar fila', F('tb-xfila')), ('Quitar columna', F('tb-xcol')), ('Quitar tabla', F('tb-quitar'))], None, lambda f: f(), c), 'oficina-celdas-symbolic')
+        B('tb-unir', 'oficina-unir-symbolic', 'Combinar o separar celdas', lambda: T(lambda t, c: t.combinar() if len(t.rango) > 1 else t.separar(c))); b.tinte('tb-fondo', 'Color de la celda', lambda c: paleta_grande(lambda x: (c(), T(lambda t, k: t.colorear(k, x))), 'Sin color', s), 'oficina-relleno-symbolic')
+        b.tinte('tb-borde', 'Bordes de la tabla', lambda c: paleta_grande(lambda x: (c(), T(lambda t, k: t.rayar(x, .75))), 'Sin bordes', s), 'oficina-bordes-symbolic'); b.menu('tb-vertical', 'Texto en la celda', lambda c: opciones([('Arriba', 'top'), ('Al centro', 'center'), ('Abajo', 'bottom')], s.celda.alto if s.celda else None, lambda v: T(lambda t, k: t.vertical(k, v)), c), 'oficina-medio-symbolic').set_always_show_arrow(False); b.separar()
+        b.menu('alinear', 'Alineación', lambda c: fila(*[boton('oficina-%s-symbolic' % i, t, lambda k=k: (c(), s.alinear(k))) for k, i, t in (('left', 'left', 'Izquierda (Ctrl+Shift+L)'), ('center', 'center', 'Centro (Ctrl+Shift+E)'), ('right', 'right', 'Derecha (Ctrl+Shift+R)'), ('both', 'fill', 'Justificado (Ctrl+Shift+J)'))]), 'oficina-left-symbolic')
+        b.menu('interlinea', 'Interlineado', lambda c: opciones([('Sencillo', 1.0), ('1.15', 1.15), ('1.5', 1.5), ('Doble', 2.0), ('Espacio antes del párrafo', ('before',)), ('Espacio después del párrafo', ('after',)), ('Más opciones…', 'mas')], round(e().get('line', 240) / 240, 2) if e().get('lineRule', 'auto') == 'auto' else None, lambda v: V.parrafo(s, ed()) if v == 'mas' else s.interlineado(v), c), 'oficina-interlineado-symbolic').set_always_show_arrow(False)
+        b.tinte('fondo', 'Fondo del párrafo', lambda c: paleta_grande(lambda x: (c(), s.sombrear(x)), 'Sin fondo', s), 'oficina-relleno-symbolic')
         for n, i, t, k in (('casillas', 'casillas', 'Lista de tareas', 'casilla'), ('puntos', 'lista', 'Lista con puntos', 'bullet'), ('numeros', 'numeros', 'Lista numerada', 'decimal')): B(n, 'oficina-%s-symbolic' % i, t, lambda k=k: s.lista(k), True)
-        B('msan', 'oficina-menossangria-symbolic', 'Reducir sangría', lambda: s.mover_sangria(-1)); B('psan', 'oficina-massangria-symbolic', 'Aumentar sangría', lambda: s.mover_sangria(1)); B('limpiar', 'oficina-sinformato-symbolic', 'Quitar formato', s.limpiar_formato)
-        luego = lambda f: lambda: GLib.timeout_add(150, lambda: f() and False)
-        b.menu('mas', 'Más', lambda c: caja(opciones([('Insertar tabla', s.insertar_tabla), ('Insertar imagen…', lambda: s.pedir_imagen()), ('Poner enlace…', lambda: s.pedir_enlace()), ('Comentario…', luego(s.comentar)), ('Salto de página', s.insertar_salto), ('Encabezado y pie de página…', luego(lambda: E.dialogo(s))), ('Tabla de contenido', s.tabla_contenido), ('Nota al pie…', luego(lambda: s.nota_pie())), ('Tachado', lambda: s.alternar('strike')), ('Superíndice', lambda: s.vertical('superscript')), ('Subíndice', lambda: s.vertical('subscript')), ('Lista de tareas', lambda: s.lista('casilla')), ('Lista numerada', lambda: s.lista('decimal')),
-            ('Aumentar sangría', lambda: s.mover_sangria(1)), ('Reducir sangría', lambda: s.mover_sangria(-1)), ('Interlineado 1.5', lambda: s.interlineado(1.5)), ('Quitar formato', s.limpiar_formato), ('Mostrar u ocultar la regla', s.ver_regla)], None, lambda f: f(), c), titulo(s.palabras()), vertical=True), 'oficina-puntos-symbolic').set_always_show_arrow(False)
+        B('msan', 'oficina-menossangria-symbolic', 'Reducir sangría', lambda: s.mover_sangria(-1)); B('psan', 'oficina-massangria-symbolic', 'Aumentar sangría', lambda: s.mover_sangria(1)); B('limpiar', 'oficina-sinformato-symbolic', 'Quitar formato (Ctrl+\\)', s.limpiar_formato)
+        m = Gtk.MenuButton(icon_name='oficina-puntos-symbolic', tooltip_text='Más', menu_model=s.menu_mas(), focus_on_click=False, css_classes=['flat']); m.update_property([Gtk.AccessibleProperty.LABEL], ['Más']); b.p['mas'] = m; b.c.append(m)
         b.c.append(Gtk.Box(hexpand=True)); B('regla', 'oficina-regla-symbolic', 'Mostrar u ocultar la regla', s.ver_regla, True); B('esquema', 'oficina-esquema-symbolic', 'Mostrar u ocultar el esquema', lambda: s.ver_panel(not s.panel.get_visible()), True); b.menu('modo', 'Modo', lambda c: opciones([('Editar', False), ('Solo ver', True)], s.solo, s.modo, c), 'oficina-editar-symbolic'); B('plegar', 'oficina-plegar-symbolic', 'Ocultar la barra (F10)', lambda: s.activate_action('win.formato', None))
-        b.adaptar('esquema', 'regla', 'columnas', 'indice', 'notapie', 'pie', 'salto', 'tabla', 'sub', 'super', 'strike', 'fondo', 'limpiar', 'modo', 'msan', 'psan', 'buscar', 'imprimir', 'interlinea', 'nota', 'brocha', 'imagen', 'numeros', 'orto', 'casillas', 'letra', 'enlace', 'menos', 'mast', 'marca', 'zoom', 'puntos', 'alinear', 'u', 'estilo', 'color')
+        b.adaptar('esquema', 'regla', 'columnas', 'indice', 'notapie', 'pie', 'salto', 'sub', 'super', 'strike', 'fondo', 'limpiar', 'modo', 'msan', 'psan', 'buscar', 'imprimir', 'nota', 'interlinea', 'brocha', 'orto', 'numeros', 'casillas', 'letra', 'tb-vertical', 'enlace', 'menos', 'mast', 'marca', 'zoom', 'imagen', 'tabla', 'puntos', 'alinear', 'u', 'estilo', 'color')
+
+    def _menu_tam(s, c):
+        """Tamaños de siempre y una casilla para escribir otro."""
+        ed = s.celda or s; v = ed._actual()[1].get('sz'); e = Gtk.Entry(text='%g' % (v or 11), width_chars=4, max_width_chars=4, input_purpose=Gtk.InputPurpose.NUMBER)
+        def listo(*_):
+            try: n = min(max(round(float(e.get_text().replace(',', '.')) * 2) / 2, 1), 400)
+            except ValueError: return
+            c(); s.tam(fijo=n)
+        e.connect('activate', listo); return caja(e, menu_tam(v, lambda t: s.tam(fijo=t), c), vertical=True)
 
     def _estilo_actual(s):
-        P = s.tag_de(s.b.get_iter_at_offset(s._sel()[0]), 'P'); n = s.doc.estilos.nombre(P.clave) if P else 'normal'; return n if n in dict((k, t) for t, k in ESTILOS) else None
+        ed = s.celda or s; P = s.tag_de(ed.b.get_iter_at_offset(ed._sel()[0]), 'P'); n = s.doc.estilos.nombre(P.clave) if P else 'normal'; return n if n in dict((k, t) for t, k in ESTILOS) else None
 
     def estado(s, b):
-        e = s._actual()[1]; n = s._estilo_actual(); P = s.tag_de(s.b.get_iter_at_offset(s._sel()[0]), 'P')
+        if s.celda and not s.celda.get_root(): s.celda = None
+        ed = s.celda or s; e = ed._actual()[1]; n = s._estilo_actual(); P = s.tag_de(ed.b.get_iter_at_offset(ed._sel()[0]), 'P'); im = ed.imagen()
+        ims, tbs = [{k for k in b.p if k.startswith(x)} for x in ('im-', 'tb-')]
+        b.contexto(set(b.p) - ims - {'des', 'reh', 'zoom', 'alinear', 'enlace', 'nota', 'mas', 'plegar', 'im-borde'} if im else ims | {'columnas', 'indice', 'pie', 'salto', 'tabla', 'notapie', 'regla', 'esquema', 'fondo'} if s.celda else ims | tbs)
+        if im: x = im[2].borde; b.p['im-borde'].raya.poner(x[0] if x else ('5E5C64' if oscuro() else 'DEDDDA'))
+        if s.celda: x = s.celda.tc.find(D.qn('w:tcPr') + '/' + D.qn('w:shd')); x = D.val(x, 'w:fill') if x is not None else None; b.p['tb-fondo'].raya.poner(x if x and x != 'auto' else '5E5C64' if oscuro() else 'DEDDDA')
         b.texto('zoom', '%d%%' % round(s.escala * 100)); b.texto('estilo', dict((k, t) for t, k in ESTILOS).get(n, 'Texto')); b.texto('letra', e.get('fuente') or 'Letra'); b.texto('tam', '%g' % e.get('sz', 11))
         for k in ('b', 'i', 'u', 'strike'): b.marcar(k, e.get(k))
         b.marcar('super', e.get('vert') == 'superscript'); b.marcar('sub', e.get('vert') == 'subscript'); b.marcar('regla', s.rh.get_visible()); b.marcar('esquema', s.panel.get_visible())
@@ -867,126 +675,19 @@ class Texto(Pagina):
         b.p['des'].set_sensitive(bool(s.h.hechos) and not s.solo); b.p['reh'].set_sensitive(bool(s.h.deshechos) and not s.solo); s._pie(); s._aqui(); s.rh.queue_draw(); s.rv.queue_draw()
 
 
-class Celda(Gtk.TextView):
-    def __init__(s, tabla, tc, ancho):
-        super().__init__(wrap_mode=Gtk.WrapMode.WORD_CHAR, hexpand=True, vexpand=True, accepts_tab=False, left_margin=7, right_margin=7, top_margin=5, bottom_margin=5, width_request=ancho)
-        s.t, s.tc = tabla, tc; b = s.get_buffer(); b.set_enable_undo(False); b.set_text(D.celda_texto(tc)); b.set_enable_undo(True); s.pintar()
-        s.update_property([Gtk.AccessibleProperty.LABEL], ['Celda de tabla'])
-        b.connect('changed', s._cambio)
-        g = Gio.Menu(); ac = Gio.SimpleActionGroup()
-        for n, t, f in (('fila', 'Agregar fila', tabla.agregar_fila), ('col', 'Agregar columna', tabla.agregar_col), ('xfila', 'Quitar fila', tabla.quitar_fila), ('xcol', 'Quitar columna', tabla.quitar_col)):
-            a = Gio.SimpleAction.new(n, None); a.connect('activate', lambda *_, f=f: f(tc)); a.set_enabled('col' not in n or tabla.regular); ac.add_action(a); g.append(t, 'tabla.' + n)
-        s.insert_action_group('tabla', ac); m = Gio.Menu(); m.append_section(None, g); s.set_extra_menu(m)
-        k = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE); k.connect('key-pressed', s._tecla); s.add_controller(k)
-
-    def _cambio(s, b):
-        D.celda_poner(s.tc, b.get_text(*b.get_bounds(), False)); s.pintar(); s.t.pag.modificado = True
-
-    def pintar(s):
-        r = s.tc.find('.//' + qn('w:r')); rp = r.find(qn('w:rPr')) if r is not None else None
-        e = s.t.pag.doc.estilos.corrida(D.xml(rp)); b = s.get_buffer(); t = b.get_tag_table().lookup('f') or b.create_tag('f')
-        p = s.tc.find(qn('w:p')); pe = s.t.pag.doc.estilos.parrafo(D.xml(p.find(qn('w:pPr')))) if p is not None else {}
-        t.props.weight = 700 if e.get('b', pe.get('b')) else 400; t.props.style = Pango.Style.ITALIC if e.get('i') else Pango.Style.NORMAL
-        fam = familia(e.get('fuente') or pe.get('fuente'), s.t.pag.familias)
-        if fam: t.props.family = fam
-        t.props.size_points = e.get('sz', pe.get('sz', 11)) * s.t.pag.escala
-        s.set_justification({'center': Gtk.Justification.CENTER, 'right': Gtk.Justification.RIGHT}.get(pe.get('jc'), Gtk.Justification.LEFT))
-        f = s.tc.find(qn('w:tcPr') + '/' + qn('w:shd')); f = D.val(f, 'w:fill') if f is not None else None
-        if f and f != 'auto': t.props.foreground_rgba = rgba(e.get('color') or '241F31'); s.t.fondo(s, f)
-        elif e.get('color'): t.props.foreground_rgba = rgba(e['color'], True)
-        b.apply_tag(t, *b.get_bounds())
-
-    def alternar(s, n):
-        if n not in ('b', 'i', 'strike') or s.t.pag.solo: return
-        hay = s.tc.find('.//' + qn('w:r') + '/' + qn('w:rPr') + '/' + qn('w:' + n)) is not None
-        D.celda_formato(s.tc, n, hay); s.pintar(); s.t.pag.modificado = True
-
-    def _tecla(s, c, k, cod, m):
-        if k in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab):
-            l = s.t.celdas; i = l.index(s) + (1 if k == Gdk.KEY_Tab else -1)
-            if i >= len(l): s.t.agregar_fila(s.tc); l = s.t.celdas
-            if 0 <= i < len(l): l[i].grab_focus()
-            return True
-        return False
+def _repartir(n, formato):
+    """Versión de la página: lo hace la celda activa (o todas las elegidas) o, si no hay, el cuerpo."""
+    f = getattr(Edicion, n)
+    def g(s, *a, **k):
+        c = s.celda
+        if not c or not c.get_root(): return f(s, *a, **k)
+        if not formato or len(c.t.rango) < 2: return f(c, *a, **k)
+        if n == 'alternar': c.t.rango[0].b.select_range(*c.t.rango[0].b.get_bounds()); k['x'] = c.t.rango[0]._actual()[1].get(a[0], False)
+        with c.t.grupo():
+            for w in list(c.t.rango):
+                if w.b.get_char_count() > 1 or n not in ('alternar',): w.b.select_range(w.b.get_start_iter(), w.b.get_end_iter()); f(w, *a, **k); w.b.place_cursor(w.b.get_start_iter())
+    return g
 
 
-class Tabla(Gtk.Grid):
-    MAX = 600
-    def __init__(s, pag, e): super().__init__(); s.pag, s.e = pag, e; s.add_css_class('tabla'); s.armar()
-
-    def armar(s):
-        while (h := s.get_first_child()): s.remove(h)
-        s.celdas = []; s.regular = True; fs = s.e.findall(qn('w:tr')); g = [D.ancho(x) for x in s.e.findall(qn('w:tblGrid') + '/' + qn('w:gridCol'))]
-        tot = sum(g) or 1; util = s.pag.ancho_util(); ancho = min(util, tot * PX if sum(g) else util) * s.pag.escala; arriba = {}; n = 0
-        for i, f in enumerate(fs):
-            c = 0
-            for tc in f.findall(qn('w:tc')):
-                pr = tc.find(qn('w:tcPr')); sp = vm = None
-                if pr is not None: sp, vm = pr.find(qn('w:gridSpan')), pr.find(qn('w:vMerge'))
-                k = int(D.val(sp, d='1')); n += 1
-                if sp is not None or vm is not None: s.regular = False
-                if vm is not None and D.val(vm) != 'restart' and c in arriba:
-                    w, fila0 = arriba[c]; s.remove(w); s.attach(w, c, fila0, k, i - fila0 + 1); c += k; continue
-                a = int(ancho * sum(g[c:c + k]) / tot) if sum(g[c:c + k]) else int(ancho / max(len(g), 1) * k)
-                if n <= s.MAX and D.celda_editable(tc): w = Celda(s, tc, max(a, 30)); s.celdas.append(w)
-                else: w = Gtk.Label(label='\n'.join(D.texto_de(p) for p in tc.findall(qn('w:p'))) or ('(contenido protegido)' if len(tc) > 2 else ''), wrap=True, xalign=0, yalign=0, width_request=max(a, 30)); w.add_css_class('fija')
-                w.add_css_class('celda'); s.attach(w, c, i, k, 1); arriba[c] = (w, i); c += k
-
-    def fondo(s, w, f):
-        p = Gtk.CssProvider(); p.load_from_string('textview, textview > text { background: #%s; }' % f[-6:])
-        for c in (w,): c.get_style_context().add_provider(p, 800)
-
-    def _hecho(s, foco=None):
-        s.armar(); s.pag.modificado = True
-        if foco is not None:
-            for c in s.celdas:
-                if c.tc is foco: c.grab_focus()
-
-    def _vaciar(s, tc):
-        D.celda_poner(tc, '') if D.celda_editable(tc) else None
-        pr = tc.find(qn('w:tcPr')); v = pr.find(qn('w:vMerge')) if pr is not None else None
-        if v is not None: pr.remove(v)
-
-    def agregar_fila(s, tc):
-        f = tc.getparent(); n = D.copy.deepcopy(f)
-        for k in list(n.attrib): del n.attrib[k]
-        for t in n.findall(qn('w:tc')):
-            if not D.celda_editable(t):
-                for p in [x for x in t if x.tag != qn('w:tcPr')]: t.remove(p)
-                t.append(D.parse_xml('<w:p xmlns:w="%s"/>' % D.W))
-            s._vaciar(t)
-        f.addnext(n); s._hecho(n.find(qn('w:tc')))
-
-    def agregar_col(s, tc):
-        i = tc.getparent().findall(qn('w:tc')).index(tc); nueva = None
-        for f in s.e.findall(qn('w:tr')):
-            t = f.findall(qn('w:tc')); t = t[min(i, len(t) - 1)]; n = D.copy.deepcopy(t)
-            for p in [x for x in n if x.tag != qn('w:tcPr')]: n.remove(p)
-            n.append(D.parse_xml('<w:p xmlns:w="%s"/>' % D.W)); t.addnext(n)
-            if t is tc: nueva = n
-        g = s.e.findall(qn('w:tblGrid') + '/' + qn('w:gridCol'))
-        if g: g[min(i, len(g) - 1)].addnext(D.copy.deepcopy(g[min(i, len(g) - 1)])); s._reajustar(sum(D.ancho(x) for x in g))
-        s._hecho(nueva)
-
-    def _reajustar(s, total):
-        g = s.e.findall(qn('w:tblGrid') + '/' + qn('w:gridCol')); t = sum(D.ancho(x) for x in g) or 1
-        for x in g: x.set(qn('w:w'), str(int(D.ancho(x) * total / t)))
-        for f in s.e.findall(qn('w:tr')):
-            for x, c in zip(g, f.findall(qn('w:tc'))):
-                w = c.find(qn('w:tcPr') + '/' + qn('w:tcW'))
-                if w is not None: w.set(qn('w:w'), D.val(x, 'w:w')); w.set(qn('w:type'), 'dxa')
-
-    def quitar_fila(s, tc):
-        f = tc.getparent()
-        if len(s.e.findall(qn('w:tr'))) < 2: return s.pag.avisar('Para quitar la tabla, bórrala desde el renglón de abajo')
-        s.e.remove(f); s._hecho(); s.pag.v.grab_focus()
-
-    def quitar_col(s, tc):
-        i = tc.getparent().findall(qn('w:tc')).index(tc)
-        if len(tc.getparent().findall(qn('w:tc'))) < 2: return
-        g = s.e.findall(qn('w:tblGrid') + '/' + qn('w:gridCol')); tot = sum(D.ancho(x) for x in g)
-        for f in s.e.findall(qn('w:tr')):
-            t = f.findall(qn('w:tc'))
-            if i < len(t): f.remove(t[i])
-        if i < len(g): g[i].getparent().remove(g[i]); s._reajustar(tot)
-        s._hecho(); s.pag.v.grab_focus()
+for _n in ('alternar', 'tam', 'letra', 'color', 'resaltar', 'limpiar_formato', 'alinear', 'sombrear', 'vertical', 'estilo', 'lista', 'mover_sangria', 'interlineado', 'parrafo'): setattr(Texto, _n, _repartir(_n, True))
+for _n in ('insertar_imagen', 'enlace', 'escribir', 'comentar'): setattr(Texto, _n, _repartir(_n, False))

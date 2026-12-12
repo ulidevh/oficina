@@ -15,7 +15,7 @@ def captura(v, n):
     if sistema.MAC:
         import subprocess; subprocess.run(['screencapture', '-x', os.path.join(salida, n + '-escritorio.png')])
         if not nodo and isinstance(v, Gtk.Popover): print('SIN DIBUJAR', n, 'visible', v.get_visible(), 'mapeado', v.get_mapped(), 'ventana activa', v.get_root().is_active() if v.get_root() else None, flush=True); return
-    assert nodo, 'no se dibujó'; v.get_renderer().render_texture(nodo, None).save_to_png(os.path.join(salida, n + '.png'))
+    assert nodo, 'no se dibujó'; v.get_native().get_renderer().render_texture(nodo, None).save_to_png(os.path.join(salida, n + '.png'))
 
 
 def texto(v):
@@ -43,7 +43,7 @@ def texto(v):
     assert [x.firma() for x in p.lineas()] == foto
     b.place_cursor(b.get_end_iter()); escribe('\n\n'); p.insertar_tabla(2, 3); yield
     t = p.v.get_first_child()
-    t = next(c for c in hijos(p.v) if type(c).__name__ == 'Tabla'); t.celdas[0].get_buffer().set_text('Ñandú'); t.agregar_fila(t.celdas[0].tc); t.agregar_col(t.celdas[0].tc); assert len(t.celdas) == 12
+    t = next(c for c in hijos(p.v) if type(c).__name__ == 'Tabla'); t.celdas[0].escribir('Ñandú'); t.agregar_fila(t.celdas[0].tc); t.agregar_col(t.celdas[0].tc); assert len(t.celdas) == 12
     b.place_cursor(b.get_end_iter()); escribe('Después de la tabla'); p.enlace('ejemplo.mx'); yield; captura(v, '1-documento')
     f = os.path.join(tmp, 'a.docx'); v._escribir(p, f); assert not p.modificado; d = docx.Document(f)
     assert d.tables[0].cell(0, 0).text == 'Ñandú' and len(d.tables[0].columns) == 4 and len(d.tables[0].rows) == 3; assert d.paragraphs[0].style.name == 'Heading 1'
@@ -65,6 +65,53 @@ def teclear(v):
     b.select_range(b.get_end_iter(), b.get_start_iter()); b.place_cursor(b.get_end_iter()); pon(p, 'fin'); assert lee(p) == ['fin'], lee(p); assert p._actual()[1].get('fuente') == 'Arial'
     while p.deshacer(): pass
     pon(p, 'tras deshacer'); assert lee(p) == ['tras deshacer'], lee(p); p.modificado = False; v.tabs.close_page(v.tabs.get_selected_page()); yield
+
+
+def como_docs(v):
+    """Imágenes, tablas, reemplazar, pegar con formato y lo demás que se espera de un editor."""
+    import docx, dialogos as V, imagenes as M
+    from PIL import Image
+    W = '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'
+    def pon(p, t):
+        for c in t: p.b.begin_user_action(); p.b.delete_selection(True, True); p.b.insert_interactive_at_cursor(c, -1, True); p.b.end_user_action()
+    def lee(p): return [l.texto for l in p.lineas()]
+    def espera(t=.4):
+        f = time.time() + t
+        while time.time() < f: GLib.MainContext.default().iteration(False)
+    Gtk.Settings.get_default().set_property('gtk-enable-animations', False); v.set_default_size(1300, 900); v.nuevo('docx'); yield; p = v.pag; b = p.b; f = os.path.join(tmp, 'foto.png'); Image.new('RGB', (400, 200), (220, 60, 40)).save(f)
+    # formato al escribir
+    pon(p, '# Viaje\n'); assert p._estilo_actual() is None and lee(p)[0] == 'Viaje' and p.doc.estilos.nombre(p.lineas()[0].ppr) == 'heading 1', lee(p)
+    pon(p, '* uno\ndos\n\n'); assert [bool(m) for m in p.marcas()[:4]] == [False, True, True, False], p.marcas(); pon(p, 'ver www.ejemplo.mx hoy\n'); l = p.enlace_en(lee(p)[0].__len__() + 1 + 4 + 4 + 5); assert l and l[2].url == 'https://www.ejemplo.mx', (lee(p), l)
+    pon(p, '---\n'); assert any('w:pBdr' in x.ppr for x in p.lineas()); pon(p, 'Después '); n = len(lee(p))
+    # imagen: elegir, tirar de la esquina, deshacer
+    p.insertar_imagen(f); espera(.6); i = p.imagen(); assert i and i[1].tam == (400, 200), i; x, y, w, h = p.lugar_imagen(i[0], i[2]); assert (w, h) == (400, 200)
+    class G:
+        estado = Gdk.ModifierType(0)
+        def set_state(s, e): s.e = e
+        def get_current_event_state(s): return s.estado
+    espera(); captura(v, "d1-imagen"); t = Image.open(os.path.join(salida, 'd1-imagen.png')).convert('RGB'); ok, r = p.v.compute_bounds(v); cx, cy = int(r.get_x() + x + 200), int(r.get_y() + y); assert p.barra_f.p['im-tam'].get_visible() and not p.barra_f.p['b'].get_visible(), (sorted(p.barra_f.fuera), p.barra_f.get_width()); assert t.getpixel((cx, cy + 20))[0] > 160 and abs(next(k for k in range(-40, 60) if t.getpixel((cx + 60, cy + k))[0] > 160 and t.getpixel((cx + 60, cy + k))[1] < 90) - 2) < 5, 'los tiradores no caen en la imagen'
+    g = G(); p._tira_de(g, x + w - 4, y + h - 4); assert g.e == Gtk.EventSequenceState.CLAIMED; p._tirando(g, -200, -100); assert '5.3 × 2.6' in i[2].letrero, i[2].letrero; p._tiro(g, -200, -100); i = p.imagen(); assert [round(k) for k in i[1].tam] == [200, 100], i[1].tam
+    p.deshacer(); assert p.imagen_en(b.get_iter_at_offset(i[0])).tam == (400, 200); p.rehacer(); p.elegir_imagen(i[0]); p.girar_imagen('der'); assert [round(k) for k in p.imagen()[1].tam] == [100, 200]; p.con_imagen(lambda o: M.recortar(o, (.5, 0, 0, .25))); assert [round(k) for k in p.imagen()[1].tam] == [50, 150]
+    p.bordear_imagen('1A5FB4'); p.con_imagen(lambda o: M.describir(o, 'Un cuadro rojo')); p.tam_imagen(w=300); assert p.imagen()[1].tam[1] < 864; p.tam_imagen(w=150); assert p.imagen()[2].borde[0] == '1A5FB4' and p.barra_f.p['im-recortar'].get_visible() or not p.barra_f._cabe(); espera(); captura(v, 'd2-imagen'); p.recortar_imagen(); espera(1); captura(v.get_visible_dialog().get_child(), 'd3-recorte'); v.get_visible_dialog().listo(); d = V.tam_imagen(p, p); d.filas[0].set_value(5.08); assert abs(d.filas[1].get_value() - 5.08 * p.imagen()[1].tam[1] / p.imagen()[1].tam[0]) < .02; d.listo(); assert round(p.imagen()[1].tam[0]) == 192
+    q = p.imagen()[0]; b.place_cursor(b.get_iter_at_offset(q + 1)); assert p.imagen() is None and p._foto is None; pon(p, '\nTabla:\n')
+    # tabla: formato por letras, deshacer, combinar, columnas
+    p.insertar_tabla(3, 3); espera(); t = next(w for w in p.tablas() if hasattr(w, 'celdas')); c = t.celdas; c[0]._foco(); assert p.celda is c[0]; pon(c[0], 'Hola mundo'); c[0].b.select_range(c[0].b.get_iter_at_offset(5), c[0].b.get_iter_at_offset(10)); p.alternar('b'); p.color('C01C28'); r = c[0].tc.findall('.//' + W + 'r'); assert [k.text for k in r] == ['Hola ', 'mundo'] and r[1].find(W + 'rPr/' + W + 'b') is not None and r[0].find(W + 'rPr/' + W + 'b') is None, ([list(k.itertext()) for k in r], [k.find(W + 'rPr/' + W + 'b') for k in r], len(r))
+    p.deshacer(); p.deshacer(); assert len(t.celdas[0].tc.findall('.//' + W + 'r')) == 1; p.rehacer(); p.rehacer(); assert len(t.celdas[0].tc.findall('.//' + W + 'r')) == 2; c = t.celdas
+    for k, x in enumerate(('Ana', '30', 'Beto', '4', 'Caro', '100')): pon(c[3 + k if k < 3 else 3 + k], x)
+    c[0]._foco(); t.elegir(t.entre(c[0], c[4])); assert len(t.rango) == 4; p.alinear('center'); n0 = len(p.h.hechos); t.combinar(); assert len(t.celdas) == 6 and len(p.h.hechos) == n0 + 1; tc = t.celdas[0].tc; assert [x.b.get_char_count() > 1 for x in t.celdas][0]; t.agregar_col(tc); t.agregar_fila(tc); t.agregar_fila(t.celdas[0].tc, True); t.agregar_col(t.celdas[0].tc, True); w = docx.table.Table(t.e, p.doc.d); assert {len(k.cells) for k in w.rows} == {5} and len(w.rows) == 5, [len(k.cells) for k in w.rows]
+    while len(p.h.hechos) > n0: p.deshacer()
+    assert len(t.celdas) == 9; t.celdas[0]._foco(); t.ordenar(t.celdas[1].tc, True); t.colorear(t.celdas[0].tc, 'CFEDE6'); t.rayar('12876F', 1.5); px = t.repartir(0, list(t.px), 60); t.fijar_anchos(px); assert t.cols()[0].get(W + 'w') > t.cols()[1].get(W + 'w'); t.celdas[0]._foco(); t.vertical(t.celdas[0].tc, 'center'); t.celdas[4].insertar_imagen(f); espera(.6); assert t.celdas[4].imagen() and t.celdas[4].imagen()[1].tam[0] <= t.celdas[4].ancho_util() + 1, (t.celdas[4].imagen(), t.celdas[4].imagen() and t.celdas[4].imagen()[1].tam, t.celdas[4].ancho_util(), t.celdas[4].ancho, t.celdas[4]._sel(), t.celdas[4].b.get_char_count(), t.px); captura(v, 'd4-tabla')
+    # reemplazar, también dentro de la tabla
+    t.celdas[0]._foco(); t.celdas[0].b.select_range(*t.celdas[0].b.get_bounds()); pon(t.celdas[0], 'uno y Uno'); v.abrir_busqueda(True); v.busca.set_text('uno'); espera(); assert v.cuenta.get_label().endswith('de 3'), v.cuenta.get_label(); espera(1); captura(v, 'd5-buscar'); v.cambia.set_text('1'); v._reemplazar(True); assert p.hallazgos('uno') == [] and '1' in lee(p); v.barra_b.set_search_mode(False); p.celda = None
+    # pegar de la web, mayúsculas, mover, estilos de lista, símbolos
+    b.place_cursor(b.get_iter_at_offset(b.get_char_count() - 1)); p.pegar_html('<html><body><h2>Receta</h2><p>Mezcla <b>harina</b> y <a href="https://a.mx/">agua</a>.</p><ol><li>Uno</li><li>Otro</li></ol></body></html>'.encode()); l = p.lineas(); k = [x.texto for x in l]; n = k.index('Receta'); assert k[n:n + 4] == ['Receta', 'Mezcla harina y agua.', 'Uno', 'Otro'], k; assert any('w:b' in x[1] for x in l[n + 1].segs) and any(x[3] for x in l[n + 1].segs) and p.marcas()[n + 2] == '1.', p.marcas()
+    b.place_cursor(b.get_iter_at_line(n + 2)[1]); p.estilo_lista('decimal:upperRoman'); assert p.marcas()[n + 2:n + 4] == ['I.', 'II.'], p.marcas(); p.mover_parrafo(1); assert lee(p)[n + 2:n + 4] == ['Otro', 'Uno']; p.deshacer(); assert lee(p)[n + 2:n + 4] == ['Uno', 'Otro']; b.place_cursor(b.get_iter_at_line_offset(n + 1, 2)[1]); p.mayus('may'); assert lee(p)[n + 1].startswith('MEZCLA h'); p.parrafo(linea=1.5, junto=True); assert 'keepNext' in p.lineas()[n + 1].ppr; p.ac['fecha'].activate(None)
+    b.place_cursor(b.get_iter_at_line_offset(n, 2)[1]); p.tam(fijo=22); b.select_range(b.get_iter_at_line(n)[1], b.get_iter_at_line_offset(n, 6)[1]); p.color('1A5FB4'); p.estilo_igual(); assert p.doc.estilos.parrafo(p.lineas()[n].ppr)['color'] == '1A5FB4'
+    d = V.hoja(p); d.filas[0].set_selected(3); d.filas[1].set_selected(1); d.listo(); assert p.hoja_px['w'] > p.hoja_px['h'] and abs(p.hoja_px['w'] - 1123) < 2; p.poner_hoja(816, 1056, dict.fromkeys(('top', 'bottom', 'left', 'right'), 96), 'FFF4C2'); V.contar(p).close(); V.simbolos(p).close(); V.parrafo(p, p).close(); espera()
+    m = p.barra_f.p['mas']; m.popup(); espera(); captura(m.get_popover(), 'd6-mas'); m.popdown(); m = p.barra_f.p['color']; m.popup(); espera(); captura(m.get_popover(), 'd7-color'); m.popdown(); m = p.barra_f.p['letra']; m.popup(); espera(); captura(m.get_popover(), 'd8-letra'); m.popdown(); espera(); captura(v, 'd9-todo')
+    g = os.path.join(salida, 'docs.docx'); v._escribir(p, g); d = docx.Document(g); assert len(d.inline_shapes) >= 1 and d.tables[0].cell(0, 0).text.startswith('1 y 1'), d.tables[0].cell(0, 0).text; q = O.crear('.docx', g); assert [x.texto for x in q.lineas()] == lee(p); q.guardar(os.path.join(tmp, 'docs2.docx')); from prueba_documento import cuerpo; assert cuerpo(g) == cuerpo(os.path.join(tmp, 'docs2.docx'))
+    while p.deshacer(): pass
+    assert ''.join(lee(p)) == '', lee(p); p.modificado = False; v.tabs.close_page(v.tabs.get_selected_page()); v.set_default_size(920, 720); yield
 
 
 def word(v):
@@ -226,7 +273,7 @@ def P_ancla(*a):
 
 def pasos(v):
     yield; captura(v, '0-inicio')
-    partes = [teclear, texto, word, hoja, herramientas] + [diapositivas, laminas, objetos, autoguardado]
+    partes = [teclear, como_docs, texto, word, hoja, herramientas] + [diapositivas, laminas, objetos, autoguardado]
     for f in partes: yield from f(v)
     Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK); yield
     for i, t in enumerate(v.paginas()): v.tabs.set_selected_page(t); yield; yield; captura(v, '9-oscuro-%d' % i)

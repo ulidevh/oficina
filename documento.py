@@ -47,6 +47,7 @@ class Linea:
     def texto(s): return ''.join(x[0] for x in s.segs)
 
 
+def esc(t): return t.replace('&', '&amp;').replace('<', '&lt;').replace('"', '&quot;')
 def xml(e): return '' if e is None or (len(e) == 0 and not e.attrib) else etree.tostring(e, encoding='unicode', with_tail=False)
 _vacios = {'p': '<w:pPr xmlns:w="%s"/>' % W, 'r': '<w:rPr xmlns:w="%s"/>' % W}
 def elem(x, clase): return parse_xml(x or _vacios[clase])
@@ -239,8 +240,10 @@ class Documento:
     # ----- crear contenido -----
     def imagen(s, ruta, ancho_max=600):
         r = docx.text.run.Run(run('', ''), s.d.paragraphs[0] if s.d.paragraphs else s.d._body)
-        f = r.add_picture(ruta); lim = Emu(int(ancho_max * 9525))
-        if f.width > lim: f.height = int(f.height * lim / f.width); f.width = lim
+        from PIL import Image
+        with Image.open(ruta) as i: w, h, ppp = *i.size, i.info.get('dpi')
+        f = r.add_picture(ruta, *(() if ppp and ppp[0] > 1 else (Emu(w * 9525), Emu(h * 9525)))); lim = Emu(int(ancho_max * 9525))      # sin resolución: un punto de la foto, un pixel
+        if f.width > lim: f.height = Emu(int(f.height * lim / f.width)); f.width = lim
         return s._objeto([r._r], r._r.find(qn('w:drawing')))
 
     def tabla(s, filas, cols):
@@ -279,6 +282,22 @@ class Documento:
         c = etree.Element(qn('w:cols')); c.set(qn('w:space'), '708'); c.set(qn('w:num'), str(n))
         despues = ('formProt', 'vAlign', 'noEndnote', 'titlePg', 'textDirection', 'bidi', 'rtlGutter', 'docGrid', 'printerSettings', 'sectPrChange')
         i = next((i for i, h in enumerate(x) if etree.QName(h).localname in despues), len(x)); x.insert(i, c)
+
+    def poner_hoja(s, w=None, h=None, margenes=None):
+        """Tamaño y márgenes (pixeles) de todas las secciones."""
+        for x in s.d.sections:
+            if w and h: x.page_width, x.page_height = Emu(int(w * 9525)), Emu(int(h * 9525)); x.orientation = 1 if w > h else 0
+            for k, v in (margenes or {}).items(): setattr(x, k + '_margin', Emu(int(v * 9525)))
+
+    def pintar_pagina(s, c):
+        """Color de fondo de todas las páginas, o None."""
+        e = s.d.element
+        for x in e.findall(qn('w:background')): e.remove(x)
+        a = s.d.settings.element; t = qn('w:displayBackgroundShape')
+        for x in a.findall(t): a.remove(x)
+        if not c: return
+        b = etree.Element(qn('w:background')); b.set(qn('w:color'), c); e.insert(0, b)
+        i = next((i for i, x in enumerate(a) if etree.QName(x).localname not in ('writeProtection', 'view', 'zoom', 'removePersonalInformation', 'removeDateAndTime', 'doNotDisplayPageBoundaries')), len(a)); a.insert(i, etree.Element(t))
 
     def color_pagina(s):
         """Color de fondo de la página, o None."""
@@ -344,16 +363,46 @@ class Documento:
                         parse_xml('<w:numbering xmlns:w="%s"/>' % W), s.parte.package)
             s.parte.relate_to(p, RT.NUMBERING); return p.element
 
+    def con_raya(s, ppr, color='auto'):
+        """El párrafo con una línea abajo: así hace Word las líneas horizontales."""
+        e = elem(cambiar(ppr, 'p', 'pBdr', {}), 'p'); b = e.find(qn('w:pBdr')); x = etree.SubElement(b, qn('w:bottom'))
+        for k, v in (('val', 'single'), ('sz', '6'), ('space', '1'), ('color', color)): x.set(qn('w:' + k), v)
+        return xml(e)
+
+    def igualar_estilo(s, ppr, e):
+        """Pone en el estilo del párrafo el formato de letra efectivo `e` y la forma del párrafo."""
+        x = s.estilos.e.get(val(elem(ppr, 'p').find(qn('w:pStyle')), d=s.estilos.normal))
+        if x is None: return
+        def poner(clase, nuevo):
+            v = x.find(qn('w:%sPr' % clase))
+            if v is not None: i = list(x).index(v); x.remove(v)
+            else: i = next((i for i, h in enumerate(x) if etree.QName(h).localname in (('rPr',) if clase == 'p' else ()) + ('tblPr', 'trPr', 'tcPr', 'tblStylePr')), len(x))
+            if nuevo: x.insert(i, elem(nuevo, clase))
+        r = xml(x.find(qn('w:rPr')))
+        for n in ('b', 'i', 'strike'): r = cambiar(r, 'r', n, {'val': '1' if e.get(n) else '0'})
+        r = cambiar(r, 'r', 'u', {'val': 'single' if e.get('u') else 'none'}); r = cambiar(r, 'r', 'color', {'val': e.get('color') or 'auto'})
+        if e.get('sz'): r = cambiar(r, 'r', 'sz', {'val': int(e['sz'] * 2)})
+        if e.get('fuente'): r = cambiar(r, 'r', 'rFonts', {k: e['fuente'] for k in ('ascii', 'hAnsi', 'cs')})
+        p = xml(x.find(qn('w:pPr')))
+        if e.get('jc'): p = cambiar(p, 'p', 'jc', {'val': e['jc']})
+        if any(k in e for k in ('before', 'after', 'line')): p = ajustar(p, 'p', 'spacing', **{k: str(int(e[k])) for k in ('before', 'after', 'line') if k in e})
+        poner('p', p); poner('r', r); s.estilos.leer()
+
+    def tipo_de(s, num):
+        """Tipo de una lista, como lo pide nueva_lista: 'bullet:–', 'decimal:upperRoman'..."""
+        l = s.estilos.nivel(num, 0); f, t = val(l.find(qn('w:numFmt')), d='decimal'), val(l.find(qn('w:lvlText')), d='')
+        return next((k for k, v in CASILLA.items() if v == t), 'bullet:' + t) if f == 'bullet' else 'decimal:%s:%s' % (f, t[-1:] if t[-1:] in '.)' else '')
+
     def nueva_lista(s, tipo):
-        """Crea una lista ('bullet' o 'decimal') y devuelve su numId."""
-        n = s._numeracion(); nombre = 'Oficina ' + tipo
+        """Crea una lista y devuelve su numId: 'bullet', 'decimal', 'casilla', 'hecha', o con forma: 'bullet:–', 'decimal:upperRoman:)'."""
+        n = s._numeracion(); nombre = 'Oficina ' + tipo; tipo, _, forma = tipo.partition(':'); nf, _, cierre = forma.partition(':')
         ab = next((a for a in n.findall(qn('w:abstractNum')) if val(a.find(qn('w:name'))) == nombre), None)
         if ab is None:
             ids = [int(a.get(qn('w:abstractNumId'))) for a in n.findall(qn('w:abstractNum'))]
-            fmt = lambda i: ('bullet', '•◦▪'[i % 3]) if tipo == 'bullet' else ('bullet', CASILLA[tipo]) if tipo in CASILLA else (('decimal', 'lowerLetter', 'lowerRoman')[i % 3], '%%%d.' % (i + 1))
-            ab = parse_xml('<w:abstractNum xmlns:w="%s" w:abstractNumId="%d"><w:multiLevelType w:val="hybridMultilevel"/><w:name w:val="%s"/>' % (W, max(ids, default=-1) + 1, nombre) +
+            fmt = lambda i: ('bullet', forma if forma and i == 0 else '•◦▪'[i % 3]) if tipo == 'bullet' else ('bullet', CASILLA[tipo]) if tipo in CASILLA else (nf if nf and i == 0 else ('decimal', 'lowerLetter', 'lowerRoman')[i % 3], '%%%d%s' % (i + 1, (cierre or '.') if i == 0 else '.'))
+            ab = parse_xml('<w:abstractNum xmlns:w="%s" w:abstractNumId="%d"><w:multiLevelType w:val="hybridMultilevel"/><w:name w:val="%s"/>' % (W, max(ids, default=-1) + 1, esc(nombre)) +
                 ''.join('<w:lvl w:ilvl="%d"><w:start w:val="1"/><w:numFmt w:val="%s"/><w:lvlText w:val="%s"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="%d" w:hanging="360"/></w:pPr></w:lvl>'
-                        % (i, *fmt(i), 720 * (i + 1)) for i in range(9)) + '</w:abstractNum>')
+                        % (i, *map(esc, fmt(i)), 720 * (i + 1)) for i in range(9)) + '</w:abstractNum>')
             n.insert(len(ids), ab)
         a = ab.get(qn('w:abstractNumId')); nums = n.findall(qn('w:num'))
         if tipo != 'decimal':
@@ -425,6 +474,7 @@ class Estilos:
                 for a, k in (('left', 'izq'), ('start', 'izq'), ('right', 'der'), ('end', 'der'), ('firstLine', 'pri'), ('hanging', 'pri')):
                     v = h.get(qn('w:' + a))
                     if v: d[k] = float(v) * (-1 if a == 'hanging' else 1)
+            elif n == 'pBdr': b = h.find(qn('w:bottom')); d['raya'] = (val(b, 'w:color') or 'auto') if b is not None and val(b) not in (None, 'none', 'nil') else None
             elif n == 'shd': f = val(h, 'w:fill'); d['sombra'] = None if f in (None, 'auto') else f
             elif n == 'numPr':
                 i, l = h.find(qn('w:numId')), h.find(qn('w:ilvl'))
@@ -511,7 +561,8 @@ def nuevo():
         e.paragraph_format.space_before, e.paragraph_format.space_after = Pt(antes), Pt(desp)
         e.paragraph_format.line_spacing = 1.15
     est('Normal', 11, False, 0, 8); est('Title', 26, True, 0, 12); est('Subtitle', 14, False, 0, 12)
-    for i, t in enumerate((20, 16, 13), 1): est('Heading %d' % i, t, True, 16 if i == 1 else 12, 6)
+    for i, t in enumerate((20, 16, 13, 12, 11, 11), 1): est('Heading %d' % i, t, True, 16 if i == 1 else 12, 6)
+    est('Quote', 11, False, 6, 10); d.styles['Quote'].font.italic = True; d.styles['Quote'].paragraph_format.left_indent = d.styles['Quote'].paragraph_format.right_indent = Emu(457200)
     d.styles['Normal'].element.get_or_add_rPr().append(parse_xml('<w:lang xmlns:w="%s" w:val="es-MX"/>' % W))
     d.core_properties.author = ''; d.core_properties.title = ''; d.core_properties.comments = ''
     d.add_paragraph()
