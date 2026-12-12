@@ -1,0 +1,51 @@
+name: Pruebas
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    container: debian:13
+    timeout-minutes: 20
+    env: {LANG: C.UTF-8}
+    steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates python3-gi python3-pip gir1.2-gtk-4.0 gir1.2-adw-1 libgtk-4-bin hunspell-es libenchant-2-2 fonts-liberation fonts-dejavu-core adwaita-icon-theme librsvg2-common libreoffice-writer libreoffice-calc
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --target lib -r requisitos.txt
+      - run: python3 -m unittest discover -v -s pruebas -p 'prueba_[dfls]*.py'
+      - name: App completa
+        run: |
+          gtk4-broadwayd :7 & sleep 2
+          GDK_BACKEND=broadway BROADWAY_DISPLAY=:7 timeout 300 python3 pruebas/prueba_ventana.py capturas
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: linux, path: capturas}
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install gtk4 libadwaita pygobject3 adwaita-icon-theme librsvg enchant
+      - run: ./instalar.sh
+      - name: Pruebas con el Python de la app
+        run: |
+          A="$HOME/Applications/Oficina.app/Contents/Resources/app"; ln -s "$A/lib" lib
+          P=$(strings "$HOME/Applications/Oficina.app/Contents/MacOS/Oficina" | grep '/bin/python3' | head -1); echo "PY=$P" >> "$GITHUB_ENV"
+          "$P" -m unittest discover -v -s pruebas -p 'prueba_[dfls]*.py'
+      - name: Abrir la app instalada con un documento
+        run: |
+          PYTHONPATH=lib "$PY" -c "import docx; d = docx.Document(); d.add_paragraph('Hola desde Mac'); d.save('/tmp/hola.docx')"
+          open -a "$HOME/Applications/Oficina.app" /tmp/hola.docx; sleep 15
+          mkdir -p capturas; screencapture -x capturas/escritorio.png || true
+          pgrep -fl Oficina.app
+          find "$HOME/.local/share/oficina" "$HOME/Library/Application Support/oficina" -name recientes.json -exec grep hola.docx {} + 2>/dev/null | grep -q hola || { echo "el Finder no entregó el archivo"; exit 1; }
+          pkill -f Oficina.app
+      - name: App completa
+        run: |
+          "$PY" pruebas/prueba_ventana.py capturas & p=$!
+          ( sleep 400; kill $p 2>/dev/null ) & wait $p
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: mac, path: capturas}
