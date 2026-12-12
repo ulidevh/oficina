@@ -49,7 +49,7 @@ Después búscala como **Oficina** en las aplicaciones.
 
 ### macOS
 
-> **Experimental:** todavía no se ha probado en un Mac real. Si algo falla, abre un *issue*.
+> **Experimental:** pasa las pruebas automáticas en macOS, pero casi no se ha usado a mano. Si algo falla, abre un *issue*.
 
 Necesita un Mac con **Apple Silicon** (M1 o posterior) y [Homebrew](https://brew.sh). En Mac con Intel, Homebrew ya no ofrece estos paquetes compilados.
 
