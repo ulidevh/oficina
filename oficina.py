@@ -130,7 +130,7 @@ class Ventana(Adw.ApplicationWindow):
 
     def agregar(s, p, ruta=None, nombre=None):
         p.ruta, p.sello, p.propuesto, p.avisado = ruta, s._sello(ruta), nombre, False; p.avisar = s._avisar_de(p); p.pedir_imagen = lambda: p.get_root().pedir_imagen(); p.pedir_enlace = lambda: p.get_root().pedir_enlace(); p.ver_barra(s.fb.get_active())
-        t = s.tabs.append(p); p._auto = 0; p.pausa = False; p.tardo = 0; p.hora = None; p.connect('notify::modificado', lambda p, _: (p.get_root()._titulos() if isinstance(p.get_root(), Ventana) else None, s.app.programar(p))); s.tabs.set_selected_page(t); s._titulos(); GLib.idle_add(lambda: p.enfocar() and False); return p
+        p._auto = 0; p.pausa = False; p.tardo = 0; p.hora = None; t = s.tabs.append(p); p.connect('notify::modificado', lambda p, _: (p.get_root()._titulos() if isinstance(p.get_root(), Ventana) else None, s.app.programar(p))); s.tabs.set_selected_page(t); s._titulos(); GLib.idle_add(lambda: p.enfocar() and False); return p
 
     @staticmethod
     def _avisar_de(p): return lambda t: p.get_root().avisar(t) if p.get_root() else None

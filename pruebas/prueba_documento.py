@@ -1,8 +1,9 @@
-import copy, io, os, sys, tempfile, unittest, zipfile
+import copy, io, os, re, sys, tempfile, unittest, zipfile
 R = os.path.dirname(os.path.dirname(os.path.realpath(__file__))); sys.path[:0] = [R, os.path.join(R, 'lib')]
 import documento as D, docx
 from docx.oxml import parse_xml
 from docx.oxml.ns import qn
+from docx.shared import Emu
 from lxml import etree
 from PIL import Image
 
@@ -66,6 +67,45 @@ class P(unittest.TestCase):
         c = docx.Document().add_table(1, 1).cell(0, 0); c.text = 'a\nb'; c.paragraphs[0].runs[0].bold = True; t = c._tc
         D.celda_poner(t, 'x\ny\nz'); s.assertEqual(D.celda_texto(t).replace(' ', '\n'), 'x\ny\nz')
         D.celda_poner(t, 'x\nz'); s.assertEqual(D.celda_texto(t), 'x\nz'); D.celda_poner(t, ''); s.assertEqual(D.celda_texto(t), ''); s.assertEqual(len(c.paragraphs), 1)
+
+    def test_ancho_de_columna(s):
+        g = lambda w: parse_xml('<w:gridCol xmlns:w="%s"%s/>' % (D.W, ' w:w="%s"' % w if w else ''))
+        s.assertEqual([D.ancho(g(w)) for w in ('2000', '1178.3333333333335', '', '2in')], [2000, 1178, 0, 0])
+
+    def test_fondos(s):
+        d = D.Documento(); p = lambda x: '<w:pPr xmlns:w="%s">%s</w:pPr>' % (D.W, x)
+        s.assertEqual(d.estilos.parrafo(p('<w:shd w:val="clear" w:color="auto" w:fill="F4F7F1"/>')).get('sombra'), 'F4F7F1')
+        s.assertIsNone(d.estilos.parrafo(p('<w:rPr><w:shd w:val="clear" w:fill="FFFF00"/></w:rPr>')).get('sombra'))
+        s.assertIsNone(d.color_pagina()); d.d.element.insert(0, parse_xml('<w:background xmlns:w="%s" w:color="FDF6E3"/>' % D.W)); s.assertEqual(d.color_pagina(), 'FDF6E3')
+
+    def test_membrete(s):
+        import membrete as M
+        def abrir(d): b = io.BytesIO(); d.save(b); b.seek(0); return D.Documento(b)
+        d = docx.Document(); s.assertEqual(M.membrete(abrir(d)), [])
+        b = io.BytesIO(); Image.new('RGB', (200, 100), (0, 128, 0)).save(b, 'PNG'); png = b.getvalue(); h = d.sections[0].header; p = h.paragraphs[0]
+        def ancla(H, V):
+            r = p.add_run(); r.add_picture(io.BytesIO(png), width=Emu(200 * 9525)); i = r._r.find('.//' + qn('wp:inline')); x = etree.tostring(i).decode()
+            x = re.sub(r'<wp:inline[^>]*>', lambda m: m.group(0).replace('wp:inline', 'wp:anchor behindDoc="1"', 1) + '<wp:positionH relativeFrom="%s">%s</wp:positionH><wp:positionV relativeFrom="%s">%s</wp:positionV>' % (*H, *V), x, count=1)
+            i.getparent().replace(i, parse_xml(x.replace('</wp:inline>', '</wp:anchor>')))
+        o = lambda n: '<wp:posOffset>%d</wp:posOffset>' % (n * 9525)
+        ancla(('page', o(0)), ('page', o(0))); ancla(('margin', o(-10)), ('margin', o(5))); ancla(('page', '<wp:align>center</wp:align>'), ('page', '<wp:align>bottom</wp:align>'))
+        c = h.add_paragraph(); c.alignment = 1; c.add_run().add_picture(io.BytesIO(png), width=Emu(100 * 9525))
+        forma = '<v:shape xmlns:v="urn:schemas-microsoft-com:vml" style="position:absolute;margin-left:0;margin-top:-75pt;width:150pt;height:75pt;mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical-relative:margin"><v:imagedata r:id="%s"/></v:shape>' % h.part.get_or_add_image(io.BytesIO(png))[0]
+        w = h.add_paragraph()._p; ns = 'xmlns:w="%s" xmlns:r="%s"' % (D.W, D.NS['r'])
+        w.append(parse_xml('<w:r %s><w:pict>%s</w:pict></w:r>' % (ns, forma)))      # marca de agua de Word
+        w.append(parse_xml('<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" %s><mc:Fallback><w:r><w:pict>%s</w:pict></w:r></mc:Fallback></mc:AlternateContent>' % (ns, forma)))      # repetida: no cuenta
+        x = abrir(d); m = M.membrete(x); g = x.medidas(); util = g['w'] - g['left'] - g['right']
+        s.assertEqual([x[1:] for x in m], [(0, 0, 200, 100), (g['left'] - 10, g['top'] + 5, 200, 100), ((g['w'] - 200) / 2, g['h'] - 100, 200, 100), (g['left'] + (util - 100) / 2, 48, 100, 50), (g['left'] + (util - 200) / 2, g['top'] - 100, 200, 100)])
+        s.assertEqual(m[0][0], png)
+
+    def test_letras_incrustadas(s):
+        from docx.opc.part import Part
+        d = docx.Document(); ft = d.part.part_related_by(D.RT.FONT_TABLE); ofuscada = bytes.fromhex('EFCDAB8967452301' * 4) + b'resto'
+        rid = ft.relate_to(Part(D.PackURI('/word/fonts/font1.odttf'), 'application/vnd.openxmlformats-officedocument.obfuscatedFont', ofuscada, d.part.package), D.RT.FONT)
+        x = etree.fromstring(ft.blob); f = etree.SubElement(x, qn('w:font')); f.set(qn('w:name'), 'Prueba')
+        e = etree.SubElement(f, qn('w:embedRegular')); e.set(qn('r:id'), rid); e.set(qn('w:fontKey'), '{01234567-89AB-CDEF-0123-456789ABCDEF}'); ft._blob = etree.tostring(x)
+        b = io.BytesIO(); d.save(b); b.seek(0)
+        s.assertEqual(D.Documento(b).letras(), [bytes(32) + b'resto']); s.assertEqual(D.Documento().letras(), [])
 
     def test_nuevo_y_contenido(s):
         d = D.Documento(); f = tempfile.mktemp('.png'); Image.new('RGB', (3000, 1000)).save(f)
