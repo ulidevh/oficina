@@ -12,6 +12,9 @@ salida = sys.argv[1]; os.makedirs(salida, exist_ok=True); fallo = []; app = O.Ap
 def captura(v, n):
     p, nodo, fin = Gtk.WidgetPaintable.new(v), None, time.time() + 4
     while nodo is None and time.time() < fin: GLib.MainContext.default().iteration(False); sn = Gtk.Snapshot.new(); p.snapshot(sn, v.get_width(), v.get_height()); nodo = sn.to_node()
+    if sistema.MAC:
+        import subprocess; subprocess.run(['screencapture', '-x', os.path.join(salida, n + '-escritorio.png')])
+        if not nodo and isinstance(v, Gtk.Popover): print('SIN DIBUJAR', n, 'visible', v.get_visible(), 'mapeado', v.get_mapped(), 'ventana activa', v.get_root().is_active() if v.get_root() else None, flush=True); return
     assert nodo, 'no se dibujó'; v.get_renderer().render_texture(nodo, None).save_to_png(os.path.join(salida, n + '.png'))
 
 

@@ -11,6 +11,11 @@ class Sistema(unittest.TestCase):
     def test_teclas(s):
         s.assertEqual(sistema.tecla('<Ctrl><Shift>s', True), '<Meta><Shift>s'); s.assertEqual(sistema.tecla('<Ctrl>s', False), '<Ctrl>s')
 
+    def test_puntos(s):
+        class A: pass
+        a = A(); a.props = A(); a.props.gtk_font_name = 'Sans 12'; a.props.gtk_xft_dpi = 72 * 1024
+        sistema.igualar_puntos(a, True); s.assertEqual((a.props.gtk_font_name, a.props.gtk_xft_dpi), ('Sans 9', 96 * 1024))
+
     def test_idioma(s): s.assertRegex(sistema.idioma(), r'^[a-z]{2}(_[A-Z]{2})?$')
 
     def test_ortografia(s):

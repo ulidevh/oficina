@@ -1,6 +1,6 @@
 """Lo que cambia entre Linux y macOS. El resto del código no pregunta en qué sistema está."""
 import glob, locale, os, re, shutil, subprocess, sys
-from gi.repository import Gdk
+from gi.repository import Gdk, Pango
 
 MAC = sys.platform == 'darwin'
 MANDO = Gdk.ModifierType.META_MASK if MAC else Gdk.ModifierType.CONTROL_MASK      # ⌘ o Ctrl
@@ -14,6 +14,15 @@ def atajo(t, mac=MAC):
 
 
 def tecla(k, mac=MAC): return k.replace('<Ctrl>', '<Meta>') if mac else k
+
+
+def igualar_puntos(aj, mac=MAC):
+    """Mac dibuja 72 puntos por pulgada y las páginas se miden a 96: sin esto el texto sale un 25 % más chico. La letra de los menús no cambia."""
+    if not mac: return
+    d = Pango.FontDescription.from_string(aj.props.gtk_font_name or 'Sans 13'); antes = aj.props.gtk_xft_dpi
+    antes = antes / 1024 if antes > 0 else 72
+    if d.get_size() and not d.get_size_is_absolute(): d.set_size(round(d.get_size() * antes / 96))
+    aj.props.gtk_xft_dpi = 96 * 1024; aj.props.gtk_font_name = d.to_string()
 
 
 def soffice():
