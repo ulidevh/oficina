@@ -42,6 +42,62 @@ class P(unittest.TestCase):
         s.assertEqual(F.a_interna('=unircadenas("SUMA(;)";1;a1)'), '=_xlfn.TEXTJOIN("SUMA(;)",1,A1)')
         s.assertEqual(F.a_visible('=_xlfn.TEXTJOIN("IF",TRUE,A1)'), '=UNIRCADENAS("IF",VERDADERO,A1)')
 
+    def test_matematicas_y_estadistica(s):
+        casos = {
+            '=SUMA.CUADRADOS(B1:B4;4)': 30, '=COCIENTE(-7;2)': -3, '=QUOTIENT(1,0)': '#DIV/0!',
+            '=REDOND.MULT(1.25;0.5)': 1.5, '=REDOND.MULT(-1;2)': '#NUM!', '=FACT(5.9)': 120,
+            '=FACT(171)': '#NUM!', '=M.C.D(12;18;30)': 6, '=M.C.M(B1:B3;4)': 12, '=LCM(-1,2)': '#NUM!',
+            '=MIN.SI.CONJUNTO(B1:B3;A1:A3;"a")': 1,
+            '=MAX.SI.CONJUNTO(C1:C3;A1:A3;"a";B1:B3;">1")': 30.5,
+            '=MAXIFS(B1:B3,A1:A3,"?")': 3, '=MINIFS(B1:B3,A1:A3,"z")': 0,
+            '=MAXIFS(B1:B3,A1:C1,"a")': '#VALUE!', '=MINIFS(B1:B3,A1:A3)': '#VALUE!',
+            '=PERCENTIL(B1:B4;0.25)': 1.5, '=_xlfn.PERCENTILE.INC(B1:B3,0.75)': 2.5,
+            '=CUARTIL(B1:B3;2)': 2, '=CUARTIL.INC(B1:B3;4)': 3, '=PERCENTILE.INC(B1:B3,2)': '#NUM!',
+            '=COEF.DE.CORREL(B1:B4;C1:C4)': .9999008670505873, '=CORREL(A1:A3,B1:B3)': '#DIV/0!',
+            '=CORREL(B1:B2,C1:C3)': '#N/A', '=DESVEST.M(B1:B3)': 1,
+            '=DESVEST.P(B1:B3)': (2 / 3) ** .5, '=VAR.M(B1:B3)': 1, '=VAR.P(B1:B3)': 2 / 3,
+        }
+        for formula, esperado in casos.items():
+            with s.subTest(formula=formula):
+                resultado = s.c(formula)
+                if isinstance(esperado, float):
+                    s.assertAlmostEqual(resultado, esperado)
+                else:
+                    s.assertEqual(resultado, esperado)
+
+    def test_texto_y_errores(s):
+        casos = {
+            '=LIMPIAR("a"&UNICAR(9)&"b")': 'ab', '=REEMPLAZAR("abc";2;1;"XY")': 'aXYc',
+            '=REPLACE("abc",1,-1,"x")': '#VALUE!', '=UNICAR(128578)': '🙂', '=UNICODE("🙂x")': 128578,
+            '=UNICAR(55296)': '#VALUE!', '=UNICODE("")': '#VALUE!',
+            '=TEXTOANTES("uno::dos::tres";"::";-1)': 'uno::dos',
+            '=TEXTAFTER("casa | Luna","luna",,1)': '', '=TEXTBEFORE("a-b","-",2,0,1)': 'a-b',
+            '=TEXTAFTER("a-b","-",-2,0,1)': 'a-b', '=TEXTAFTER("a","-",1,0,0,"otra")': 'otra',
+            '=TEXTBEFORE("abc","x")': '#N/A', '=TEXTAFTER("abc","b",0)': '#VALUE!',
+            '=TEXTBEFORE("abc","",-1)': 'abc', '=TEXTAFTER("abc","",1)': 'abc',
+            '=TEXTOANTES("aaaaa";"aa";-2)': 'a',
+            '=ESLOGICO(FALSO)': True, '=ESLOGICO(1)': False, '=NOD()': '#N/A',
+            '=ESERR(1/0)': True, '=ESERR(NOD())': False, '=ESNOD(1/0)': False, '=ESNOD(NOD())': True,
+        }
+        for formula, esperado in casos.items():
+            with s.subTest(formula=formula):
+                s.assertEqual(s.c(formula), esperado)
+
+    def test_dias_laborables(s):
+        s.h['D1'], s.h['D2'], s.h['D3'] = dt.date(2024, 1, 8), dt.date(2024, 1, 8), dt.date(2024, 1, 7)
+        casos = {
+            '=NSHORA(27;30;0)': 3.5 / 24, '=TIME(0,0,-1)': '#NUM!', '=ISO.NUM.DE.SEMANA(FECHA(2021;1;1))': 53,
+            '=DIAS.LAB(FECHA(2024;1;5);FECHA(2024;1;9);D1:D4)': 2,
+            '=NETWORKDAYS(DATE(2024,1,9),DATE(2024,1,5),D1:D4)': -2,
+            '=DIA.LAB(FECHA(2024;1;5);2;D1:D4)': F.to_excel(dt.date(2024, 1, 10)),
+            '=WORKDAY(DATE(2024,1,9),-1,D1:D4)': F.to_excel(dt.date(2024, 1, 5)),
+            '=WORKDAY(DATE(2024,1,6),0,D1:D4)': F.to_excel(dt.date(2024, 1, 6)),
+            '=WORKDAY(DATE(2024,1,6),6)': F.to_excel(dt.date(2024, 1, 15)),
+        }
+        for formula, esperado in casos.items():
+            with s.subTest(formula=formula):
+                s.assertEqual(s.c(formula), esperado)
+
     def test_recorrer(s):
         r = lambda f, e, en, n: F.recorrer(f, 'H', 'H', e, en, n)
         s.assertEqual(r('=A1+$B$5+SUM(A1:A5)+Otra!A5', 'f', 3, 1), '=A1+$B$6+SUM(A1:A6)+Otra!A5')

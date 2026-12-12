@@ -17,11 +17,19 @@ DIASEM=WEEKDAY FECHA.MES=EDATE FIN.MES=EOMONTH SIFECHA=DATEDIF DIAS=DAYS HORA=HO
 ELEGIR=CHOOSE FILA=ROW COLUMNA=COLUMN FILAS=ROWS COLUMNAS=COLUMNS ESBLANCO=ISBLANK ESNUMERO=ISNUMBER ESTEXTO=ISTEXT
 ESERROR=ISERROR PAGO=PMT VF=FV VA=PV VNA=NPV SENO=SIN COS=COS TAN=TAN SIGNO=SIGN RADIANES=RADIANS GRADOS=DEGREES
 VERDADERO=TRUE FALSO=FALSE'''.split())
+ES.update(p.split('=') for p in '''SUMA.CUADRADOS=SUMSQ COCIENTE=QUOTIENT REDOND.MULT=MROUND FACT=FACT M.C.D=GCD M.C.M=LCM
+MIN.SI.CONJUNTO=MINIFS MAX.SI.CONJUNTO=MAXIFS PERCENTIL=PERCENTILE PERCENTIL.INC=PERCENTILE.INC
+CUARTIL=QUARTILE CUARTIL.INC=QUARTILE.INC COEF.DE.CORREL=CORREL DESVEST.M=STDEV.S DESVEST.P=STDEV.P VAR.M=VAR.S VAR.P=VAR.P
+LIMPIAR=CLEAN REEMPLAZAR=REPLACE UNICAR=UNICHAR UNICODE=UNICODE TEXTOANTES=TEXTBEFORE TEXTODESPUES=TEXTAFTER
+NSHORA=TIME ISO.NUM.DE.SEMANA=ISOWEEKNUM DIAS.LAB=NETWORKDAYS DIA.LAB=WORKDAY
+ESLOGICO=ISLOGICAL ESNOD=ISNA ESERR=ISERR NOD=NA'''.split())
 EN = {}
 for _e, _i in ES.items():
     EN.setdefault(_i, _e)
 EN['SQRT'] = 'RAIZ'
-MODERNAS = {'CONCAT', 'TEXTJOIN', 'IFS', 'XLOOKUP', 'IFNA', 'DAYS', 'XOR'}      # el archivo las guarda con _xlfn.
+MODERNAS = {'CONCAT', 'TEXTJOIN', 'IFS', 'XLOOKUP', 'IFNA', 'DAYS', 'XOR', 'MINIFS', 'MAXIFS', 'PERCENTILE.INC',
+            'QUARTILE.INC', 'STDEV.S', 'STDEV.P', 'VAR.S', 'VAR.P', 'UNICODE', 'UNICHAR', 'TEXTBEFORE', 'TEXTAFTER',
+            'ISOWEEKNUM'}  # el archivo las guarda con _xlfn.
 _sin_acento = str.maketrans('ÁÉÍÓÚ', 'AEIOU')
 
 
@@ -591,6 +599,22 @@ def _sumif(r, c, s=None, media=False):
     return sum(_uno_de(v)) / len(v) if media else sum(v)
 
 
+def _extremo_si(funcion, valores, *pares):
+    if len(pares) < 2 or len(pares) % 2 or not isinstance(valores, Rango):
+        raise ErrorF('#VALUE!')
+    if any(not isinstance(r, Rango) or r.tam != valores.tam for r in pares[::2]):
+        raise ErrorF('#VALUE!')
+    indices = _si_conjunto(None, pares)
+    fila, col = valores.lim[:2]
+    ancho = valores.tam[1]
+    resultado = []
+    for i in indices:
+        v = valores.m.valor(valores.hoja, fila + i // ancho, col + i % ancho)
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            resultado.append(v)
+    return funcion(resultado, default=0)
+
+
 def _coincidir(x, r, t=1):
     x = U(x); l = list(plano(r)); t = N(t)
     if t == 0:
@@ -664,6 +688,48 @@ def _sifecha(a, b, u):
     raise NoSoportada('DATEDIF ' + u)
 
 
+def _hora(horas, minutos, segundos):
+    h, m, s = (math.trunc(N(v)) for v in (horas, minutos, segundos))
+    total = h * 3600 + m * 60 + s
+    if total < 0:
+        raise ErrorF('#NUM!')
+    return (total % 86400) / 86400
+
+
+def _festivos(rango):
+    return {fecha for v in plano(rango) if v not in (None, '') and (fecha := _f(v).date()).weekday() < 5}
+
+
+def _dias_lab(inicio, fin, festivos=None):
+    a, b = _f(inicio).date(), _f(fin).date()
+    primero, ultimo = sorted((a, b))
+    semanas, resto = divmod((ultimo - primero).days + 1, 7)
+    dias = semanas * 5 + sum((primero.weekday() + i) % 7 < 5 for i in range(resto))
+    dias -= sum(primero <= fecha <= ultimo for fecha in _festivos(festivos))
+    return dias if a <= b else -dias
+
+
+def _dia_lab(inicio, dias, festivos=None):
+    inicio, dias = _f(inicio).date(), math.trunc(N(dias))
+    if dias == 0:
+        return to_excel(inicio)
+    paso = 1 if dias > 0 else -1
+
+    def avanzar(fecha, cantidad):
+        semanas, resto = divmod(cantidad - 1, 5)
+        while resto >= 0:
+            fecha += dt.timedelta(days=paso)
+            resto -= fecha.weekday() < 5
+        return fecha + dt.timedelta(days=paso * 7 * semanas)
+
+    fin = avanzar(inicio, abs(dias))
+    for fecha in sorted(_festivos(festivos), reverse=paso < 0):
+        en_intervalo = inicio < fecha <= fin if paso > 0 else fin <= fecha < inicio
+        if en_intervalo:
+            fin = avanzar(fin, 1)
+    return to_excel(fin)
+
+
 def _moda(*a):
     l = nums(*a); m = max(l, key=l.count, default=None)
     if m is None or l.count(m) < 2: raise ErrorF('#N/A')
@@ -682,6 +748,39 @@ def _kesimo(r, k, rev):
     l = sorted(nums(r), reverse=rev); k = I(k)
     if not 1 <= k <= len(l): raise ErrorF('#NUM!')
     return l[k - 1]
+
+
+def _percentil(rango, proporcion):
+    valores = sorted(nums(rango))
+    proporcion = N(proporcion)
+    if not valores or not 0 <= proporcion <= 1:
+        raise ErrorF('#NUM!')
+    indice = (len(valores) - 1) * proporcion
+    inferior, superior = math.floor(indice), math.ceil(indice)
+    if inferior == superior:
+        return valores[inferior]
+    peso = indice - inferior
+    return valores[inferior] * (1 - peso) + valores[superior] * peso
+
+
+def _cuartil(rango, k):
+    return _percentil(rango, math.trunc(N(k)) / 4)
+
+
+def _correlacion(a, b):
+    a, b = list(plano(a)), list(plano(b))
+    if len(a) != len(b):
+        raise ErrorF('#N/A')
+    def numerico(v):
+        return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+    pares = [(x, y) for x, y in zip(a, b) if numerico(x) and numerico(y)]
+    if len(pares) < 2:
+        raise ErrorF('#DIV/0!')
+    try:
+        return statistics.correlation(*zip(*pares))
+    except statistics.StatisticsError:
+        raise ErrorF('#DIV/0!') from None
 
 
 def _hallar(a, b, i=1, may=False):
@@ -761,6 +860,71 @@ def _repetir(t, n):
     return t * n
 
 
+def _reemplazar(t, posicion, cantidad, nuevo):
+    t, posicion, cantidad = T(t), math.trunc(N(posicion)), math.trunc(N(cantidad))
+    if posicion < 1 or cantidad < 0:
+        raise ErrorF('#VALUE!')
+    i = posicion - 1
+    return t[:i] + T(nuevo) + t[i + cantidad:]
+
+
+def _unicar(v):
+    n = math.trunc(N(v))
+    if not 1 <= n <= 0x10ffff or 0xd800 <= n <= 0xdfff:
+        raise ErrorF('#VALUE!')
+    return chr(n)
+
+
+def _texto_delimitado(despues, t, delim, instancia=1, modo=0, extremo=0, sin_coincidencia=None):
+    t, delim = T(t), T(delim)
+    instancia = 1 if instancia is None else math.trunc(N(instancia))
+    modo, extremo = N(modo), N(extremo)
+    if instancia == 0 or modo not in (0, 1) or extremo not in (0, 1):
+        raise ErrorF('#VALUE!')
+    if not t or not delim:
+        return t if despues == (instancia > 0) else ''
+    if abs(instancia) > len(t):
+        raise ErrorF('#VALUE!')
+    inverso = instancia < 0
+    buscar, separador = (t[::-1], delim[::-1]) if inverso else (t, delim)
+    n = 0
+    for n, m in enumerate(re.finditer(re.escape(separador), buscar, re.I if modo else 0), 1):
+        if n == abs(instancia):
+            inicio, fin = (len(t) - m.end(), len(t) - m.start()) if inverso else m.span()
+            return t[fin:] if despues else t[:inicio]
+    if extremo and n + 1 == abs(instancia):
+        return t if despues == inverso else ''
+    if sin_coincidencia is None:
+        raise ErrorF('#N/A')
+    return U(sin_coincidencia)
+
+
+def _redond_mult(v, multiplo):
+    v, multiplo = N(v), N(multiplo)
+    if not v or not multiplo:
+        return 0
+    if (v < 0) != (multiplo < 0):
+        raise ErrorF('#NUM!')
+    return float('%.15g' % (redondear(v / multiplo) * multiplo))
+
+
+def _fact(v):
+    entero = math.trunc(N(v))
+    if not 0 <= entero <= 170:
+        raise ErrorF('#NUM!')
+    return math.factorial(entero)
+
+
+def _multiplo_comun(funcion, primero, *resto):
+    valores = [math.trunc(v) for v in nums(primero, *resto)]
+    if any(v < 0 or v >= 2 ** 53 for v in valores):
+        raise ErrorF('#NUM!')
+    resultado = funcion(*valores) if valores else 0
+    if resultado >= 2 ** 53:
+        raise ErrorF('#NUM!')
+    return resultado
+
+
 FUNC = {
     'SUM': lambda *a: (lambda l: math.fsum(l) if any(isinstance(x, float) for x in l) else sum(l))(nums(*a)),
     'AVERAGE': lambda *a: (lambda l: math.fsum(_uno_de(l)) / len(l))(nums(*a)),
@@ -804,6 +968,19 @@ FUNC = {
     'ISBLANK': lambda v: U(v) is None, 'ISNUMBER': lambda v: isinstance(U(v), (int, float)) and not isinstance(U(v), bool),
     'ISTEXT': lambda v: isinstance(U(v), str), 'PMT': _pago, 'FV': _vf, 'PV': _va,
     'NPV': lambda i, *a: sum(v / (1 + N(i)) ** (k + 1) for k, v in enumerate(nums(*a))),
+    'SUMSQ': lambda *a: sum(v * v for v in nums(*a)), 'QUOTIENT': lambda a, b: math.trunc(N(a) / N(b)),
+    'MROUND': _redond_mult, 'FACT': _fact,
+    'GCD': lambda primero, *a: _multiplo_comun(math.gcd, primero, *a),
+    'LCM': lambda primero, *a: _multiplo_comun(math.lcm, primero, *a),
+    'MINIFS': lambda rango, *a: _extremo_si(min, rango, *a), 'MAXIFS': lambda rango, *a: _extremo_si(max, rango, *a),
+    'PERCENTILE': _percentil, 'PERCENTILE.INC': _percentil, 'QUARTILE': _cuartil, 'QUARTILE.INC': _cuartil, 'CORREL': _correlacion,
+    'STDEV.S': _desv(statistics.stdev, 2), 'STDEV.P': _desv(statistics.pstdev, 1),
+    'VAR.S': _desv(statistics.variance, 2), 'VAR.P': _desv(statistics.pvariance, 1),
+    'CLEAN': lambda v: re.sub('[\x00-\x1f]', '', T(v)), 'REPLACE': _reemplazar,
+    'UNICODE': lambda v: ord(T(v)[0]), 'UNICHAR': _unicar,
+    'TEXTBEFORE': lambda *a: _texto_delimitado(False, *a), 'TEXTAFTER': lambda *a: _texto_delimitado(True, *a),
+    'TIME': _hora, 'ISOWEEKNUM': lambda v: _f(v).isocalendar().week, 'NETWORKDAYS': _dias_lab, 'WORKDAY': _dia_lab,
+    'ISLOGICAL': lambda v: isinstance(U(v), bool),
 }
 
 
@@ -825,9 +1002,22 @@ def _sierror(solo_nd):
     return f
 
 
-def _eserror(m, q, a):
-    try: m.uno(m.ev(a[0], q)); return False
-    except (ErrorF, ZeroDivisionError, ValueError, TypeError, OverflowError): return True
+def _eserror(m, q, a, clase='todos'):
+    if len(a) != 1:
+        raise ErrorF('#VALUE!')
+    try:
+        m.uno(m.ev(a[0], q))
+    except ErrorF as e:
+        return clase == 'todos' or (str(e) == '#N/A') == (clase == 'nd')
+    except (ZeroDivisionError, ValueError, TypeError, OverflowError, IndexError, AttributeError):
+        return clase != 'nd'
+    return False
+
+
+def _nd(m, q, a):
+    if a:
+        raise ErrorF('#VALUE!')
+    raise ErrorF('#N/A')
 
 
 def _ifs(m, q, a):
@@ -848,4 +1038,5 @@ def _pos(j):
 
 
 PEREZOSAS = {'IF': _si, 'IFERROR': _sierror(False), 'IFNA': _sierror(True), 'ISERROR': _eserror, 'IFS': _ifs,
-             'CHOOSE': _elegir, 'ROW': _pos(0), 'COLUMN': _pos(1)}
+             'CHOOSE': _elegir, 'ROW': _pos(0), 'COLUMN': _pos(1), 'NA': _nd,
+             'ISERR': lambda m, q, a: _eserror(m, q, a, 'otros'), 'ISNA': lambda m, q, a: _eserror(m, q, a, 'nd')}

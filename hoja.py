@@ -367,7 +367,7 @@ class Rejilla(Gtk.Widget, Gtk.Scrollable):
         elif n in ('Tab', 'ISO_Left_Tab') and not C: s.avanzar(0, -1 if n[0] == 'I' or S else 1)
         elif n in ('Delete', 'BackSpace'): s.pag.borrar()
         elif n == 'F2': s.editar()
-        elif C and not S and n in 'acvxdACVXD': {'a': s.todo, 'c': s.pag.copiar, 'v': s.pag.pegar, 'x': s.pag.cortar, 'd': s.pag.rellenar_abajo}[n.lower()]()
+        elif C and not S and n in 'acvxdrACVXDR': {'a': s.todo, 'c': s.pag.copiar, 'v': s.pag.pegar, 'x': s.pag.cortar, 'd': s.pag.rellenar_abajo, 'r': s.pag.rellenar_derecha}[n.lower()]()
         elif C and n == 'space': a = s.sel; s.poner_sel((1, a[1], MAXF, a[3]))
         elif S and n == 'space': a = s.sel; s.poner_sel((a[0], 1, a[2], MAXC))
         else: return False
@@ -719,8 +719,28 @@ class Hoja(Pagina):
         if s.intentar(lambda: s.l.cambio(s.h, dest, f)): s.r.act = s.r.ancla = (a, b); s.r.poner_sel((a, b, a + vf - 1, b + vc - 1))
 
     def rellenar_abajo(s):
-        a, b, c, d = s._rango()
-        if c > a: s.intentar(lambda: s.visibles((a, b, c, d)) or s.l.cambio(s.h, [(f, k) for f in range(a + 1, c + 1) for k in range(b, d + 1)], lambda: [s.l.trasladar(s.h, s.l.estado(s.h, a, k), (a, k), (f, k)) for f in range(a + 1, c + 1) for k in range(b, d + 1)]))
+        s.rellenar_borde(True)
+
+    def rellenar_derecha(s):
+        s.rellenar_borde(False)
+
+    def rellenar_borde(s, vertical):
+        r = s._rango()
+        primero, ultimo = (r[0], r[2]) if vertical else (r[1], r[3])
+        if primero != ultimo:
+            s.intentar(lambda: s.l.rellenar_borde(s.h, r, vertical))
+
+    def convertir_en_valores(s):
+        try:
+            n = s.l.convertir_en_valores(s.h, s._rango())
+        except NoSePuede as e:
+            s.avisar(str(e))
+            return
+        if n:
+            s.cambiado()
+            s.avisar('Se convirtió 1 fórmula en valor' if n == 1 else 'Se convirtieron %d fórmulas en valores' % n)
+        else:
+            s.avisar('No hay fórmulas en las celdas seleccionadas')
 
     def filas(s, eje, q):
         a, b, c, d = s.r.sel; en, n = (a, c - a + 1) if eje == 'f' else (b, d - b + 1)
@@ -881,6 +901,55 @@ class Hoja(Pagina):
         while num(a, k): k -= 1
         s.r.editar(F_((a, k + 1), (a, b - 1)) if k < b - 1 else '=%s(' % n)
 
+    def buscar_funcion(s):
+        entrada = Gtk.SearchEntry(placeholder_text='Nombre en español o en inglés')
+        lista = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, activate_on_single_click=False)
+        lista.set_placeholder(Gtk.Label(label='Sin coincidencias'))
+        dialogo = Adw.AlertDialog(heading='Insertar función')
+        dialogo.add_response('no', 'Cancelar')
+        dialogo.add_response('si', 'Insertar')
+        dialogo.set_close_response('no')
+        dialogo.set_default_response('si')
+        dialogo.set_response_appearance('si', Adw.ResponseAppearance.SUGGESTED)
+
+        filas = []
+        consulta = ''
+        for esp, ing in sorted((F.EN.get(n, n), n) for n in F.FUNC.keys() | F.PEREZOSAS.keys()):
+            etiqueta = esp if esp == ing else '%s (%s)' % (esp, ing)
+            fila = Gtk.ListBoxRow(child=Gtk.Label(label=etiqueta, xalign=0, margin_top=5, margin_bottom=5, margin_start=8))
+            fila.funcion = esp
+            fila.busqueda = etiqueta.translate(F._sin_acento)
+            lista.append(fila)
+            filas.append(fila)
+
+        def filtrar(*_):
+            nonlocal consulta
+            consulta = entrada.get_text().strip().upper().translate(F._sin_acento)
+            lista.invalidate_filter()
+            lista.select_row(next((fila for fila in filas if consulta in fila.busqueda), None))
+            dialogo.set_response_enabled('si', lista.get_selected_row() is not None)
+
+        def insertar(fila):
+            if fila is not None:
+                GLib.idle_add(lambda: s.r.editar('=%s(' % fila.funcion) and False)
+
+        def activar(fila):
+            if fila is not None:
+                dialogo.close()
+                insertar(fila)
+
+        lista.set_filter_func(lambda fila: consulta in fila.busqueda)
+        entrada.connect('notify::text', filtrar)
+        entrada.connect('activate', lambda *_: activar(lista.get_selected_row()))
+        lista.connect('row-activated', lambda _, fila: activar(fila))
+        lista.connect('row-selected', lambda _, fila: dialogo.set_response_enabled('si', fila is not None))
+        dialogo.connect('response', lambda _, r: insertar(lista.get_selected_row()) if r == 'si' else None)
+        scroll = Gtk.ScrolledWindow(child=lista, min_content_height=220, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        dialogo.set_extra_child(caja(entrada, scroll, vertical=True))
+        filtrar()
+        dialogo.present(s)
+        entrada.grab_focus()
+
     def tam(s, d): x = s._celda(); s.letra_(sz=min(max(((x.font.sz if x is not None else 11) or 11) + d, 6), 96))
 
     # ----- filtros -----
@@ -966,9 +1035,15 @@ class Hoja(Pagina):
         B('ajustar', 'oficina-ajustar-symbolic', 'Ajustar texto a la celda', s.envolver, True); b.menu('girar', 'Girar texto', lambda c: opciones(giros, (s._celda().alignment.textRotation if s._celda() is not None else 0), s.girar, c), 'oficina-girar-symbolic'); b.separar()
         B('enlace', 'oficina-enlace-symbolic', 'Poner enlace', lambda: s.pedir_enlace()); B('nota', 'oficina-comentario-symbolic', 'Comentario', s.comentar); gr = lambda c: fila(*[boton('oficina-%s-symbolic' % k, t, lambda k=k: (c(), s.insertar_grafica(k))) for k, t in (('barras', 'Gráfica de barras'), ('lineas', 'Gráfica de líneas'), ('pastel', 'Gráfica de pastel'))])
         b.menu('grafica', 'Insertar gráfica', gr, 'oficina-grafica-symbolic').set_always_show_arrow(False); B('filtro', 'oficina-filtro-symbolic', 'Poner o quitar filtros', s.filtro, True); B('tabla', 'oficina-vistatabla-symbolic', 'Dar formato de tabla', s.como_tabla)
-        b.menu('sigma', 'Funciones', lambda c: opciones([('Suma', 'SUMA'), ('Promedio', 'PROMEDIO'), ('Contar', 'CONTAR'), ('Máximo', 'MAX'), ('Mínimo', 'MIN')], None, lambda n: GLib.idle_add(lambda: s.funcion(n) and False), c), 'oficina-sigma-symbolic').set_always_show_arrow(False)
+        def funciones(cerrar):
+            rapidas = [('Suma', 'SUMA'), ('Promedio', 'PROMEDIO'), ('Contar', 'CONTAR'), ('Máximo', 'MAX'), ('Mínimo', 'MIN')]
+            acciones = [(nombre, lambda n=n: s.funcion(n)) for nombre, n in rapidas]
+            acciones.append(('Buscar función…', s.buscar_funcion))
+            return opciones(acciones, None, lambda f: GLib.idle_add(lambda: f() and False), cerrar)
+        b.menu('sigma', 'Funciones', funciones, 'oficina-sigma-symbolic').set_always_show_arrow(False)
         b.menu('mas', 'Más', lambda c: opciones([('Fijar hasta esta celda', s.fijar), ('Dar formato de tabla', s.como_tabla), ('Unir o separar celdas', s.unir), ('Ajustar texto a la celda', s.envolver), ('Quitar formato', s.limpiar_formato), ('Poner enlace…', lambda: s.pedir_enlace()), ('Comentario…', lambda: GLib.timeout_add(150, lambda: s.comentar() and False)), ('Imprimir…', lambda: s.activate_action('win.imprimir', None)),
                ('Tachado', lambda: s.alternar('strike')), ('Todos los bordes', lambda: s.borde('todos')), ('Menos decimales', lambda: s.decimales(-1)), ('Más decimales', lambda: s.decimales(1)), ('Centrar en vertical', lambda: s.vertical('center')), ('Inclinar texto', lambda: s.girar(45)), ('Ordenar A → Z', lambda: s.ordenar(False)), ('Ordenar Z → A', lambda: s.ordenar(True)),
+               ('Buscar función…', s.buscar_funcion), ('Rellenar a la derecha', s.rellenar_derecha), ('Convertir fórmulas en valores', s.convertir_en_valores),
                ('Insertar fila', lambda: s.filas('f', 1)), ('Insertar columna', lambda: s.filas('c', 1)), ('Quitar filas', lambda: s.filas('f', -1)), ('Quitar columnas', lambda: s.filas('c', -1))], None, lambda f: f(), c), 'oficina-puntos-symbolic').set_always_show_arrow(False)
         b.c.append(Gtk.Box(hexpand=True)); B('plegar', 'oficina-plegar-symbolic', 'Ocultar la barra (F10)', lambda: s.activate_action('win.formato', None))
         b.adaptar('u', 'girar', 'ajustar', 'tabla', 'unir', 'vert', 'strike', 'menosd', 'masd', 'imprimir', 'buscar', 'nota', 'enlace', 'letra', 'borde', 'brocha', 'zoom', 'num', 'menos', 'mast', 'por', 'peso', 'filtro', 'grafica', 'sigma')

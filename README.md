@@ -102,9 +102,10 @@ git pull && ./instalar.sh     # actualizar; cierra y vuelve a abrir la app
 
 ### Hojas de cálculo
 
-- 96 funciones, en español o en inglés: `=SUMA(A1:A9)` y `=SUM(A1:A9)` dan lo mismo. Incluye `SI`, `BUSCARV`, `BUSCARX`, `SUMAR.SI.CONJUNTO`, `INDICE`, `COINCIDIR`, fechas, texto y finanzas.
+- 135 funciones en español o en inglés. El menú «Funciones» permite buscarlas por cualquiera de los dos nombres. Incluye `BUSCARX`, `MIN.SI.CONJUNTO`, `MAX.SI.CONJUNTO`, `PERCENTIL.INC`, `TEXTOANTES`, `TEXTODESPUES`, `DIAS.LAB` y `DIA.LAB`.
 - Gráficas de barras, líneas y pastel.
 - Filtros, orden, formato de tabla, unir celdas, fijar filas y columnas, varias hojas.
+- Desde «Más» puedes rellenar a la derecha y convertir las fórmulas de la selección en valores. Ambas acciones se pueden deshacer.
 - Formatos de moneda, porcentaje, fecha y decimales; bordes, relleno y texto girado.
 
 ### Presentaciones
