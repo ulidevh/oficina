@@ -266,6 +266,20 @@ class Documento:
                 except (TypeError, ValueError): pass
         return r if r['w'] - r['left'] - r['right'] > 100 else {**r, 'w': r['left'] + r['right'] + 100}
 
+    def columnas(s):
+        """Cuántas columnas tiene la sección del cuerpo."""
+        try: return max(int(val(s.cuerpo.find(qn('w:sectPr') + '/' + qn('w:cols')), 'w:num', '1') or 1), 1)
+        except ValueError: return 1
+
+    def poner_columnas(s, n):
+        """Columnas iguales para la sección del cuerpo (en pantalla el texto sigue en una; al imprimir y en Word sí se ven)."""
+        x = s.cuerpo.find(qn('w:sectPr'))
+        if x is None: x = etree.SubElement(s.cuerpo, qn('w:sectPr'))
+        for c in x.findall(qn('w:cols')): x.remove(c)
+        c = etree.Element(qn('w:cols')); c.set(qn('w:space'), '708'); c.set(qn('w:num'), str(n))
+        despues = ('formProt', 'vAlign', 'noEndnote', 'titlePg', 'textDirection', 'bidi', 'rtlGutter', 'docGrid', 'printerSettings', 'sectPrChange')
+        i = next((i for i, h in enumerate(x) if etree.QName(h).localname in despues), len(x)); x.insert(i, c)
+
     def color_pagina(s):
         """Color de fondo de la página, o None."""
         c = val(s.d.element.find(qn('w:background')), 'w:color'); return c if c and c != 'auto' else None

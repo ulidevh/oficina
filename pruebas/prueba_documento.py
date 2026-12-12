@@ -98,6 +98,44 @@ class P(unittest.TestCase):
         s.assertEqual([x[1:] for x in m], [(0, 0, 200, 100), (g['left'] - 10, g['top'] + 5, 200, 100), ((g['w'] - 200) / 2, g['h'] - 100, 200, 100), (g['left'] + (util - 100) / 2, 48, 100, 50), (g['left'] + (util - 200) / 2, g['top'] - 100, 200, 100)])
         s.assertEqual(m[0][0], png)
 
+    def test_encabezado_y_pie(s):
+        import encabezado as E
+        def abrir(d): b = io.BytesIO(); d.save(b); b.seek(0); return D.Documento(b)
+        x = abrir(docx.Document()); s.assertEqual(E.lineas(x, 'header'), []); s.assertEqual(E.editable(x, 'footer'), '')
+        E.escribir(x, 'header', 'Informe anual\tConfidencial'); E.escribir(x, 'footer', 'Página {página} de {páginas}')
+        b = io.BytesIO(); x.escribir(x.lineas, b); b.seek(0); y = D.Documento(b)
+        s.assertEqual([l[0] for l in E.lineas(y, 'header')], ['Informe anual\tConfidencial']); s.assertEqual(E.editable(y, 'footer'), 'Página {página} de {páginas}')
+        pie = y.d.sections[0].footer._element; s.assertEqual([f.get(qn('w:instr')).split()[0] for f in pie.iter(qn('w:fldSimple'))], ['PAGE', 'NUMPAGES'])
+        d = docx.Document(); h = d.sections[0].header; f = io.BytesIO(); Image.new('RGB', (10, 10)).save(f, 'PNG'); f.seek(0); h.paragraphs[0].add_run().add_picture(f, width=Emu(9525 * 10))
+        h.add_paragraph('Viejo'); z = abrir(d); E.escribir(z, 'header', 'Nuevo')      # el párrafo con dibujo se conserva
+        e = z.d.sections[0].header._element; s.assertEqual(len(e.findall('.//' + qn('w:drawing'))), 1); s.assertEqual(E.editable(z, 'header'), 'Nuevo')
+        s.assertEqual(E.poner('Pág. {página} de {páginas}', 3, 10), 'Pág. 3 de 10')
+
+    def test_indice(s):
+        import indice as I
+        d = D.Documento(); x = I.armar(d, [(1, 'Introducción', 1), (2, 'Alcance', 2), (1, 'Cierre', 5)])
+        s.assertTrue(I.es_indice(x)); s.assertFalse(I.es_indice(parse_xml('<w:sdt xmlns:w="%s"/>' % D.W)))
+        s.assertEqual(I.entradas(x), [(0, 'Contenido', ''), (1, 'Introducción', '1'), (2, 'Alcance', '2'), (1, 'Cierre', '5')])
+        s.assertEqual(''.join(t.text for t in x.iter(qn('w:instrText'))).split()[0], 'TOC'); s.assertEqual([f.get(qn('w:fldCharType')) for f in x.iter(qn('w:fldChar'))], ['begin', 'separate', 'end'])
+        w = parse_xml('<w:sdt xmlns:w="%s"><w:sdtPr><w:docPartObj><w:docPartGallery w:val="Table of Contents"/></w:docPartObj></w:sdtPr><w:sdtContent>'
+                      '<w:p><w:pPr><w:pStyle w:val="TDC1"/></w:pPr><w:r><w:t>1</w:t></w:r><w:r><w:tab/><w:t>Datos</w:t></w:r><w:r><w:tab/><w:t>4</w:t></w:r></w:p>'
+                      '<w:p><w:pPr><w:pStyle w:val="TDC2"/></w:pPr><w:hyperlink w:anchor="x"><w:r><w:t>Fuentes</w:t></w:r><w:r><w:tab/><w:t>7</w:t></w:r></w:hyperlink></w:p></w:sdtContent></w:sdt>' % D.W)
+        s.assertEqual(I.entradas(w), [(1, '1 Datos', '4'), (2, 'Fuentes', '7')])
+
+    def test_notas_al_pie(s):
+        import notas as N
+        d = D.Documento(); s.assertEqual(N.textos(d), {})
+        o = N.nueva(d, 'Fuente: INEGI'); i = N.ident(o); s.assertEqual(N.textos(d), {i: 'Fuente: INEGI'}); s.assertEqual(o.tipo, 'ficha')
+        N.nueva(d, 'Segunda'); N.cambiar(d, i, 'Fuente: INEGI, 2020'); s.assertEqual(N.textos(d)[i], 'Fuente: INEGI, 2020'); s.assertEqual(len(N.textos(d)), 2)
+        b = io.BytesIO(); d.escribir([D.Linea('', [('Dato', '', None, None), ('￼', '', o, None)])], b); b.seek(0); x = D.Documento(b)
+        s.assertEqual(N.textos(x)[i], 'Fuente: INEGI, 2020'); s.assertEqual([N.ident(g[2]) for l in x.lineas for g in l.segs if g[2]], [i])
+
+    def test_columnas(s):
+        d = D.Documento(); s.assertEqual(d.columnas(), 1); d.poner_columnas(2); s.assertEqual(d.columnas(), 2)
+        b = io.BytesIO(); d.escribir(d.lineas, b); b.seek(0); x = D.Documento(b); s.assertEqual(x.columnas(), 2)
+        orden = [etree.QName(h).localname for h in x.cuerpo.find(qn('w:sectPr'))]; s.assertLess(orden.index('cols'), orden.index('docGrid') if 'docGrid' in orden else len(orden))
+        x.poner_columnas(1); s.assertEqual(x.columnas(), 1)
+
     def test_letras_incrustadas(s):
         from docx.opc.part import Part
         d = docx.Document(); ft = d.part.part_related_by(D.RT.FONT_TABLE); ofuscada = bytes.fromhex('EFCDAB8967452301' * 4) + b'resto'

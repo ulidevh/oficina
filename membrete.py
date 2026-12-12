@@ -1,4 +1,4 @@
-"""Membrete: las imágenes del encabezado de la primera hoja, en el lugar que les da Word dentro de la página."""
+"""Membrete: las imágenes del encabezado, en el lugar que les da Word dentro de la página."""
 import re
 from documento import NS, qn, val
 
@@ -46,9 +46,9 @@ def _vml(parte, v):
     return parte.related_parts[rid].blob, _medida(e.get('width')), _medida(e.get('height')), (eje('left', 'horizontal'), eje('top', 'vertical'))
 
 
-def membrete(doc):
-    """[(datos, x, y, ancho, alto)] en pixeles de la página, para cada imagen del encabezado de la primera hoja."""
-    s = doc.d.sections[0]; h = s.first_page_header if s.different_first_page_header_footer else s.header
+def membrete(doc, primera=True):
+    """[(datos, x, y, ancho, alto)] en pixeles de la página, para cada imagen del encabezado de la primera hoja o de las demás."""
+    s = doc.d.sections[0]; h = s.first_page_header if primera and s.different_first_page_header_footer else s.header
     if h.is_linked_to_previous: return []
     g = doc.medidas(); util, alto, arriba = g['w'] - g['left'] - g['right'], g['h'] - g['top'] - g['bottom'], (s.header_distance or 457200) / EMU
     ejes_h = {'page': (0, g['w']), 'leftMargin': (0, g['left']), 'rightMargin': (g['w'] - g['right'], g['right'])}

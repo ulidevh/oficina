@@ -95,7 +95,11 @@ git pull && ./instalar.sh     # actualizar; cierra y vuelve a abrir la app
 ### Documentos
 
 - Estilos de título, letra, tamaño, color, resaltado, tachado, superíndice, subíndice, alineación, interlineado, sangrías y fondo de párrafo.
-- Usa las letras que el documento trae incrustadas; muestra el color de la página y el membrete o la marca de agua del encabezado.
+- Hojas separadas como en Word, con el membrete o la marca de agua del encabezado en cada una; usa las letras que el documento trae incrustadas y muestra el color de la página.
+- Encabezado y pie de página con número de página y total de hojas: doble clic en el margen de arriba o de abajo, o el botón de la barra.
+- Notas al pie numeradas al fondo de cada hoja; un clic en la llamada la cambia o la quita.
+- Tabla de contenido con los títulos 1 a 3 y su página; el mismo botón la pone al día y cada entrada lleva a su título.
+- Columnas (una, dos o tres) para imprimir y exportar.
 - Reglas en centímetros; las marcas de la regla horizontal mueven las sangrías del párrafo.
 - Listas con puntos, numeradas y de tareas con casillas.
 - Tablas, imágenes, enlaces y saltos de página.
@@ -150,7 +154,7 @@ En Mac, usa `⌘` en lugar de `Ctrl`.
 
 Guarda una copia antes de editar un archivo importante o con mucho formato.
 
-- **Documentos:** se ven como una sola hoja continua; los cortes de página aparecen al imprimir o exportar. Del encabezado solo se muestran sus imágenes, una vez, en la primera hoja; el resto del encabezado y el pie no se ven ni se editan, pero se conservan. Lo que la app no sabe editar (notas al pie, ecuaciones, cuadros de texto) se muestra como etiqueta gris y se conserva. La ortografía no revisa las tablas.
+- **Documentos:** los cortes de hoja son aproximados: un párrafo que no cabe pasa entero a la hoja siguiente y una tabla o imagen más alta que la hoja la alarga, así que pueden no caer donde los pone Word. Las columnas no se ven en pantalla, solo al imprimir, al exportar y en Word. Del encabezado y el pie se edita el texto; sus tablas, cuadros de texto y dibujos se muestran (las imágenes) o se conservan sin cambios. Lo que la app no sabe editar (ecuaciones, cuadros de texto) se muestra como etiqueta gris y se conserva. La ortografía no revisa las tablas.
 - **Hojas:** no se conservan formas, minigráficos, segmentaciones ni controles. La app avisa antes de guardar. No ejecuta macros.
 - **Presentaciones:** no se han verificado en PowerPoint. No reproduce animaciones, audio ni video. Las gráficas se ven como un recuadro. El PDF lleva cada diapositiva como imagen, así que su texto no se puede seleccionar.
 - **Letras:** Arial, Times New Roman y Courier New se muestran con las Liberation, y Calibri y Cambria con Carlito y Caladea, si no están instaladas. El archivo conserva el nombre original. Word cambia el nombre de algunas letras incrustadas incompletas; esas no se reconocen.
@@ -178,7 +182,8 @@ python3 oficina.py [archivo]
 | `oficina.py` | Ventana, pestañas, abrir, guardar, guardado automático y estilos |
 | `comun.py` | Clase base de las páginas, barra de herramientas, letras y colores de cada programa (`COLOR`) |
 | `texto.py` · `documento.py` | Documentos: interfaz · lectura y escritura |
-| `membrete.py` | Imágenes del encabezado de la primera hoja y su lugar en la página |
+| `paginas.py` · `membrete.py` | Hojas separadas y su dibujo · imágenes del encabezado y su lugar en la hoja |
+| `encabezado.py` · `notas.py` · `indice.py` | Encabezado y pie con número de página · notas al pie · tabla de contenido |
 | `hoja.py` · `libro.py` | Hojas: interfaz · lectura y escritura |
 | `formulas.py` · `graficas.py` | Cálculo de fórmulas · gráficas |
 | `diapositivas.py` · `laminas.py` | Presentaciones: interfaz y dibujo · temas, transiciones, comentarios y diseños |

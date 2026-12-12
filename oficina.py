@@ -64,6 +64,9 @@ scrolledwindow.pildora { margin: 2px 10px 6px 10px; border-radius: 22px; backgro
 .diapositivas row:selected .card { box-shadow: 0 0 0 3px var(--accent-bg-color); }
 .inicio-app image { color: var(--accent-color); -gtk-icon-size: 20px; }
 .mini-opcion { padding: 4px; }
+.indice { margin: 4px 0; }
+.indice-titulo { font-weight: bold; font-size: 1.25em; margin-bottom: 4px; }
+.indice button { padding: 2px 4px; min-height: 0; font-weight: normal; }
 '''
 
 
