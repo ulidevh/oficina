@@ -19,7 +19,7 @@ class Regla(Gtk.Widget):
         """(inicio del papel, inicio del texto, fin del texto, fin del papel) en pixeles de esta regla."""
         v, z, g = s.p.v, s.p.escala, s.p.hoja_px
         if s.vert:
-            y = v.buffer_to_window_coords(Gtk.TextWindowType.WIDGET, 0, 0)[1]; return y - g['top'] * z, y, y + s.p.alto_texto(), y + s.p.alto_texto() + g['bottom'] * z
+            a, alto = s.p.paginas.actual(); y = v.buffer_to_window_coords(Gtk.TextWindowType.WIDGET, 0, int(a))[1]; return y - g['top'] * z, y, y + alto, y + alto + g['bottom'] * z      # la hoja del cursor
         ok, r = v.compute_bounds(s)
         if not ok: return 0, 0, 0, 0
         x, w = r.get_x(), r.get_width(); return x, x + v.get_left_margin(), x + w - v.get_right_margin(), x + w
