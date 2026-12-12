@@ -30,8 +30,8 @@ class Corrector:
         r = []; b = p.encode()
         for d in s.ds:
             k = C.c_size_t(); l = s.e.enchant_dict_suggest(d, b, len(b), C.byref(k))
-            if l: r += [C.string_at(l[i]).decode() for i in range(k.value)]; s.e.enchant_dict_free_string_list(d, l)
-            if len(r) >= n: break
+            if l: r.append([C.string_at(l[i]).decode() for i in range(k.value)]); s.e.enchant_dict_free_string_list(d, l)
+        r = [x[i] for i in range(max(map(len, r), default=0)) for x in r if i < len(x)]      # una de cada idioma, por turnos
         return list(dict.fromkeys(r))[:n]
 
     def aceptar(s, p, siempre=False):

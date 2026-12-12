@@ -31,7 +31,7 @@ C="$T/Oficina.app/Contents"
 mkdir -p "$C/MacOS" "$C/Resources/app"
 cp *.py "$C/Resources/app/"; cp -R iconos "$C/Resources/app/"
 "$PY" -m pip install --quiet --disable-pip-version-check --target "$C/Resources/app/lib" -r requisitos.txt
-clang -O2 -DBREW="\"$B\"" -DPYTHON="\"$PY\"" $("$PY-config" --includes) herramientas/lanzador-mac.c -o "$C/MacOS/Oficina" $("$PY-config" --embed --ldflags)
+clang -O2 -DBREW="\"$B\"" -DPYTHON="\"$PY\"" $("$PY-config" --includes) herramientas/lanzador-mac.c -o "$C/MacOS/Oficina" $("$PY-config" --embed --ldflags) -Wl,-rpath,"$B/lib"      # PyGObject busca ahí las librerías
 mkdir "$T/o.iconset"
 for n in 16 32 128 256 512; do
     "$B/bin/rsvg-convert" -w $n -h $n icono.svg -o "$T/o.iconset/icon_${n}x${n}.png"
