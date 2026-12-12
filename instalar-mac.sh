@@ -30,6 +30,8 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 C="$T/Oficina.app/Contents"
 mkdir -p "$C/MacOS" "$C/Resources/app"
 cp *.py "$C/Resources/app/"; cp -R iconos "$C/Resources/app/"
+mkdir -p "$C/Resources/app/iconos/hicolor/scalable/apps"
+cp icono.svg "$C/Resources/app/iconos/hicolor/scalable/apps/$ID.svg"
 "$PY" -m pip install --quiet --disable-pip-version-check --target "$C/Resources/app/lib" -r requisitos.txt
 clang -O2 -DBREW="\"$B\"" -DPYTHON="\"$PY\"" $("$PY-config" --includes) herramientas/lanzador-mac.c -o "$C/MacOS/Oficina" $("$PY-config" --embed --ldflags) -Wl,-rpath,"$B/lib"      # PyGObject busca ahí las librerías
 mkdir "$T/o.iconset"

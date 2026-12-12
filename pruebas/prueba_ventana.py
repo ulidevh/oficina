@@ -100,8 +100,24 @@ def hijos(w):
 
 def hoja(v):
     import openpyxl, hoja as H
+    informacion = v.acerca(); yield
+    assert informacion.get_developer_name() == 'ulidevh' and informacion.get_license_type() == Gtk.License.MIT_X11
+    assert informacion.get_issue_url() == O.PROYECTO + '/issues'; informacion.close(); yield
+    config = v.configuracion(); yield
+    filas = {n.get_title(): n for n in hijos(config) if isinstance(n, Adw.ComboRow)}
+    filas['Tema'].set_selected(2); filas['Documentos'].set_selected(5); yield
+    assert oscuro() and v.app.apariencia()[1]['.docx'] == 'rosa'
+    assert COLOR['.docx'] == O.ACENTOS['rosa'][1]
+    filas['Documentos'].set_selected(0); filas['Tema'].set_selected(0); config.close(); yield
     v.nuevo('xlsx'); yield
     p = v.pag; r = p.r
+    r.editar('=SU'); yield
+    assert p.ayuda_funcion.get_visible() and p.firma_funcion.get_label().startswith('SUMA(')
+    r.terminar(cancelar=True)
+    p.barra.grab_focus_without_selecting(); p.barra.set_text('=BUSCARV('); p.barra.set_position(-1); yield
+    assert p.ayuda_funcion.get_visible() and p.descripcion_funcion.get_label().startswith('Busca en la primera columna')
+    p._tecla_barra(None, Gdk.KEY_Escape, 0, 0); yield
+    assert not p.ayuda_funcion.get_visible()
     for i, f in enumerate([['Concepto', 'Enero', 'Febrero', 'Total'], ['Renta', '$5,000', '$5,000', '=SUMA(B2:C2)'], ['Luz y gas natural de la casa', '$350.50', '$410', '=SUMA(B3:C3)'], ['Total', '=SUMA(B2:B3)', '', '=SUMA(D2:D3)'], ['Fecha', '1/12/2026', '50%', '=1/0']], 1):
         for j, t in enumerate(f, 1): r.ir(i, j); r.editar(t) ; r.terminar()
     r.ir(1, 1); r.ir(1, 4, True); p.alternar('b'); p.con_estilo(lambda x: setattr(x, 'fill', H.PatternFill('solid', fgColor='FFCFE3FB'))); r.ir(2, 2); r.ir(4, 4, True); yield; assert 'Suma' in p.info.get_label(), p.info.get_label(); captura(v, '4-hoja')

@@ -27,7 +27,8 @@ def guardar_atomico(ruta, escribir):
 
 
 # Color propio de cada programa: (fuerte, texto en claro, texto en oscuro)
-COLOR = {'.docx': ('6C5FC7', '5546B0', 'BDB3FF'), '.xlsx': ('12876F', '0B6B57', '7ADCC3'), '.pptx': ('C4532F', 'A8431F', 'FFB199')}
+COLORES_ORIGINALES = {'.docx': ('6C5FC7', '5546B0', 'BDB3FF'), '.xlsx': ('12876F', '0B6B57', '7ADCC3'), '.pptx': ('C4532F', 'A8431F', 'FFB199')}
+COLOR = COLORES_ORIGINALES.copy()
 def acento(ext): return rgba(COLOR[ext][0])
 
 
@@ -69,6 +70,7 @@ class Pagina(Gtk.Box):
         if s.barra_f and not s._sinc: s._sinc = GLib.idle_add(s._sincroniza)
     def _sincroniza(s): s._sinc = 0; s.estado(s.barra_f); return False
     def riesgos(s): return []
+    def repintar_acento(s): pass
     def zoom(s, d): pass
     def limpiar_busqueda(s): pass
     def tecla(s, accion): return False

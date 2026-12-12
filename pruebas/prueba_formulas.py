@@ -1,6 +1,6 @@
 import datetime as dt, os, sys, unittest
 R = os.path.dirname(os.path.dirname(os.path.realpath(__file__))); sys.path[:0] = [R, os.path.join(R, 'lib')]
-import formulas as F, openpyxl
+import ayuda_formulas as A, formulas as F, openpyxl
 
 
 class P(unittest.TestCase):
@@ -41,6 +41,23 @@ class P(unittest.TestCase):
     def test_idioma(s):
         s.assertEqual(F.a_interna('=unircadenas("SUMA(;)";1;a1)'), '=_xlfn.TEXTJOIN("SUMA(;)",1,A1)')
         s.assertEqual(F.a_visible('=_xlfn.TEXTJOIN("IF",TRUE,A1)'), '=UNIRCADENAS("IF",VERDADERO,A1)')
+
+    def test_ayuda_al_escribir(s):
+        s.assertEqual(A.FUNCIONES.keys(), F.FUNC.keys() | F.PEREZOSAS.keys())
+        casos = {
+            '=su': 'SUMA(', '=SUM(': 'SUM(', '=raíz(': 'RAÍZ(', '=SI(1;SU': 'SUMA(',
+            '=SI(SUMA(A1:A5);TEXTOANTES(': 'TEXTOANTES(', '=SI(SUMA(A1:A5);': 'SI(',
+            '=SUMA("MAX(': 'SUMA(', "=SUMA('MAX('!A1;": 'SUMA(', '=SUMA(A1:VA': 'SUMA(',
+            '=_xlfn.XLOOKUP(': 'XLOOKUP(', '=SUMA((A1+B1)': 'SUMA(',
+        }
+        for formula, inicio in casos.items():
+            with s.subTest(formula=formula):
+                firma, descripcion = A.sugerir(formula, len(formula))
+                s.assertTrue(firma.startswith(inicio), firma)
+                s.assertTrue(descripcion)
+        for texto in ('SUMA', '=A1', '=SUMA(A1)', '=DESCONOCIDA(', '="SUMA("'):
+            s.assertIsNone(A.sugerir(texto, len(texto)), texto)
+        s.assertTrue(A.sugerir('=SI(SUMA(A1);MAX(A2))', 9)[0].startswith('SUMA('))
 
     def test_matematicas_y_estadistica(s):
         casos = {

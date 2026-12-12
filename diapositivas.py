@@ -824,6 +824,7 @@ class Diapositivas(Pagina):
     def confirmar(s): s.lz.terminar()
     def editando(s): return bool(s.lz.ed or s.lz.arr or s.lz.nuevo)
     def enfocar(s): (s.lz.ed or s.lz).grab_focus()
+    def repintar_acento(s): s.lz.queue_draw()
 
     def guardar(s, ruta):
         vivos = {x.get(qn('r:id')) for x in s.ids}; sueltas = [(k, r.target_part) for k, r in list(s.p.part.rels.items()) if r.reltype == RT.SLIDE and k not in vivos]; s.p.slides

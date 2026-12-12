@@ -714,6 +714,7 @@ class Texto(Pagina):
     def deshacer(s): return not s.solo and s.h.mover(s.h.hechos, s.h.deshechos)
     def rehacer(s): return not s.solo and s.h.mover(s.h.deshechos, s.h.hechos)
     def enfocar(s): s.v.grab_focus()
+    def repintar_acento(s): s.rh.queue_draw()
 
     def tecla(s, a):
         if a in ('b', 'i', 'u', 'strike'): s.alternar(a)
