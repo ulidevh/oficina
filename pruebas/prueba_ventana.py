@@ -2,7 +2,8 @@
 import os, sys, tempfile, time, traceback
 AQUI = os.path.dirname(os.path.realpath(__file__)); sys.path[:0] = [AQUI, os.path.dirname(AQUI)]
 tmp = tempfile.mkdtemp(); os.environ['XDG_DATA_HOME'] = os.path.join(tmp, 'datos')
-import oficina as O
+import oficina as O, sistema
+sistema.idioma = lambda: 'es_MX'      # las pruebas escriben en español aunque el equipo esté en otro idioma
 from comun import *
 from gi.repository import Gio, GLib
 salida = sys.argv[1]; os.makedirs(salida, exist_ok=True); fallo = []; app = O.App(Gio.ApplicationFlags.NON_UNIQUE)
