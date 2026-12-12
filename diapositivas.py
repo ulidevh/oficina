@@ -17,10 +17,13 @@ from lxml import etree
 PT = 12700
 FORMAS = [('Rectángulo', 'rect'), ('Esquinas redondas', 'roundRect'), ('Círculo', 'ellipse'), ('Triángulo', 'triangle'), ('Rombo', 'diamond'), ('Pentágono', 'pentagon'), ('Hexágono', 'hexagon'), ('Estrella', 'star5'), ('Flecha derecha', 'rightArrow'), ('Flecha izquierda', 'leftArrow'), ('Flecha arriba', 'upArrow'), ('Globo', 'wedgeRectCallout')]
 LINEAS = [('Línea', 'linea', 'linea'), ('Flecha', 'flecha', 'flechalarga')]
+ASAS = ((0, 0), (.5, 0), (1, 0), (0, .5), (1, .5), (0, 1), (.5, 1), (1, 1))      # tiradores para cambiar el tamaño
 def _estrella(n, dentro=None):
     t = [(1 if i % 2 == 0 else dentro, -math.pi / 2 + math.pi * i / n) for i in range(2 * n) if dentro or i % 2 == 0]; p = [(r * math.cos(a), r * math.sin(a)) for r, a in t]; x, y = zip(*p); return tuple(((a - min(x)) / (max(x) - min(x)), (b - min(y)) / (max(y) - min(y))) for a, b in p)
 def R(x, y, w, h): return Graphene.Rect().init(x, y, w, h)
 def P(x, y): return Graphene.Point().init(x, y)
+def es_tabla(f): return f is not None and f.has_table
+def girable(f): return f is not None and f._element.tag in (qn('p:sp'), qn('p:pic'), qn('p:grpSp'))
 
 
 def nueva():
@@ -74,7 +77,7 @@ class Tema:
 class Pintor:
     """Dibuja diapositivas en un GtkSnapshot, en unidades de puntos."""
     def __init__(s, pres, widget):
-        s.p, s.w = pres, widget; s.temas, s.fotos = {}, {}; s.familias = {f.get_name().lower() for f in widget.get_pango_context().get_font_map().list_families()}
+        s.p, s.w = pres, widget; s.temas, s.fotos = {}, {}; s.celda = None; s.familias = {f.get_name().lower() for f in widget.get_pango_context().get_font_map().list_families()}
         s.ancho, s.alto = pres.slide_width / PT, pres.slide_height / PT
 
     def tema(s, dia):
@@ -158,7 +161,7 @@ class Pintor:
                 sn.translate(P(x, y)); sn.scale(w / ow if ow else 1, h / oh if oh else 1); sn.translate(P(-ox, -oy))
                 for k in f.shapes: s.figura(sn, k, t, dia)
                 return
-            if getattr(f, 'has_table', False) and f.has_table: return s.tabla(sn, f, t, x, y)
+            if es_tabla(f): return s.tabla(sn, f, t, s.celda if sin_texto else None)
             r = R(x, y, w, h)
             if e.tag == qn('p:pic'):
                 b = e.find(qn('p:blipFill')); g = s.foto(dia.part, b.find(qn('a:blip')).get(qn('r:embed')))
@@ -287,14 +290,14 @@ class Pintor:
         for i, p in enumerate(cuerpo.findall(qn('a:p'))):
             e = s.efectivo(f, t, dia, p); runs = [h for h in p if h.tag in (qn('a:r'), qn('a:br'), qn('a:fld'))]; tx, at = '', Pango.AttrList(); pri = None
             for h in runs:
-                q = s.efectivo(f, t, dia, p, h); v = ' ' if h.tag == qn('a:br') else (h.findtext(qn('a:t')) or ''); a = len(tx.encode()); tx += v; z = len(tx.encode()); pri = pri or q
+                q = s.efectivo(f, t, dia, p, h); v = ' ' if h.tag == qn('a:br') else s.numero(dia, h.findtext(qn('a:t')) or '') if h.get('type') == 'slidenum' else (h.findtext(qn('a:t')) or ''); a = len(tx.encode()); tx += v; z = len(tx.encode()); pri = pri or q
                 def mete(x): x.start_index, x.end_index = a, z; at.insert(x)
                 mete(Pango.attr_font_desc_new(s.fuente(q, k)))
                 if q.get('u'): mete(Pango.attr_underline_new(Pango.Underline.SINGLE))
                 c = q.get('color')
                 if c: mete(Pango.attr_foreground_new(*(int(g * 65535) for g in (c.red, c.green, c.blue))))
             if pista and not i: tx = pista
-            pri = pri or e; l = s.w.create_pango_layout(tx); l.set_font_description(s.fuente(pri, k)); l.set_attributes(at); x = e['marL']; ls = e.get('lnSpc'); l.set_line_spacing(max((ls[1] / 100000 if ls and ls[0] == 'spcPct' else 1) - red, .5))
+            pri = pri or e; l = s.w.create_pango_layout(tx); l.set_font_description(s.fuente(pri, k)); l.set_attributes(at); x = e['marL']; ls = e.get('lnSpc'); fac = max((ls[1] / 100000 if ls and ls[0] == 'spcPct' else 1) - red, .5); l.set_line_spacing(fac)
             if ancho: l.set_width(int(max(ancho - x, 10) * Pango.SCALE)); l.set_wrap(Pango.WrapMode.WORD_CHAR)
             l.set_alignment({'ctr': Pango.Alignment.CENTER, 'r': Pango.Alignment.RIGHT}.get(e['algn'], Pango.Alignment.LEFT)); l.set_justify(e['algn'] == 'just'); vi = None
             bu = e.get('bu', ('buNone', None)); n = e['nivel']
@@ -304,7 +307,8 @@ class Pintor:
             if b: vi = s.w.create_pango_layout('•' if '' <= b[0] <= '' or b == '§' else b); vi.set_font_description(s.fuente(pri, k))
             esp = lambda c: (e['sz'] * k * c[1] / 100000 if c[0] == 'spcPct' else c[1] / 100 * k) if c else 0
             if i: y += esp(e.get('spcBef'))
-            h = l.get_extents()[1].height / Pango.SCALE; r.append((l, x, y, pri.get('color'), (vi, x + e['indent']) if vi else None)); y += h + esp(e.get('spcAft'))
+            h = l.get_extents()[1].height / Pango.SCALE; sube = max(fac - 1, 0) * l.get_line(0).get_height() / Pango.SCALE       # el interlineado también separa la primera línea, como en PowerPoint
+            r.append((l, x, y + sube, pri.get('color'), (vi, x + e['indent']) if vi else None)); y += sube + h + esp(e.get('spcAft'))
         return r, y
 
     def ajustar(s, f, t, dia, c, m, pista=None):
@@ -326,17 +330,40 @@ class Pintor:
         if n in ('dt', 'ftr', 'sldNum'): return
         s.texto(sn, f, t, dia, c, {'title': 'Título', 'pic': 'Imagen'}.get(n, 'Texto'))
 
-    def tabla(s, sn, f, t, x, y):
-        tb = f.table; xs, ys = [x], [y]
-        for c in tb.columns: xs.append(xs[-1] + c.width / PT)
-        for r in tb.rows: ys.append(ys[-1] + r.height / PT)
+    def numero(s, dia, v):
+        """Lo que muestra un campo de número de diapositiva."""
+        try: return str(s.p.slides.index(dia) + 1)
+        except ValueError: return v
+
+    @staticmethod
+    def rejilla(f):
+        """Bordes de las columnas y de las filas de una tabla, en puntos."""
+        xs, ys = [f.left / PT], [f.top / PT]
+        for c in f.table.columns: xs.append(xs[-1] + c.width / PT)
+        for r in f.table.rows: ys.append(ys[-1] + r.height / PT)
+        return xs, ys
+
+    def tabla(s, sn, f, t, sin=None):
+        tb = f.table; xs, ys = s.rejilla(f)
         for i, r in enumerate(tb.rows):
             for j, c in enumerate(r.cells):
                 if c.is_spanned: continue
                 w, h = xs[j + (c.span_width if c.is_merge_origin else 1)] - xs[j], ys[i + (c.span_height if c.is_merge_origin else 1)] - ys[i]; q = R(xs[j], ys[i], w, h); pr = c._tc.find(qn('a:tcPr')); acc = t.color(etree.fromstring('<a xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:schemeClr val="accent1"/></a>')) or rgba('4472C4'); cab = i == 0 and tb.first_row
                 if not s.relleno(sn, pr, t, q, f.part): k = acc.copy(); k.alpha = 1 if cab else .18 if i % 2 else .08; sn.append_color(k, q)
-                b = Gsk.RoundedRect(); b.init_from_rect(q, 0); sn.append_border(b, [.5] * 4, [rgba('FFFFFF')] * 4); ly, H = s.componer(c._tc.find(qn('a:txBody')), Falso(f), t, s.p.slides[0], w - 14)
-                for l, dx, dy, col, vi in ly: sn.save(); sn.translate(P(xs[j] + 7.2 + dx, ys[i] + 3.6 + dy)); sn.append_layout(l, col or rgba('FFFFFF' if cab else '000000')); sn.restore()
+                b = Gsk.RoundedRect(); b.init_from_rect(q, 0); sn.append_border(b, [.5] * 4, [rgba('FFFFFF')] * 4)
+                if (i, j) == sin or c._tc.find(qn('a:txBody')) is None: continue
+                ly, H = s.componer(c._tc.find(qn('a:txBody')), Falso(f), t, s.p.slides[0], w - 14); bl = s.titulos(f, i, c._tc)
+                for l, dx, dy, col, vi in ly:
+                    if bl:
+                        a = l.get_attributes() or Pango.AttrList(); a.insert(Pango.attr_foreground_new(65535, 65535, 65535))
+                        if c._tc.find('.//' + qn('a:rPr') + '[@b]') is None: a.insert(Pango.attr_weight_new(Pango.Weight.BOLD))
+                        l.set_attributes(a)
+                    sn.save(); sn.translate(P(xs[j] + 7.2 + dx, ys[i] + 3.6 + dy)); sn.append_layout(l, rgba('FFFFFF') if bl else col or rgba('000000')); sn.restore()
+
+    @staticmethod
+    def titulos(f, i, tc):
+        """True si la celda lleva la letra blanca y negrita de la fila de títulos: su texto no pide otro color."""
+        return i == 0 and f.table.first_row and tc.find('.//' + qn('a:rPr') + '/' + qn('a:solidFill')) is None
 
 
 class Falso:
@@ -377,11 +404,20 @@ def _ver_tema(n):
 
 class Lienzo(Gtk.Widget):
     def __init__(s, pag):
-        super().__init__(focusable=True, hexpand=True, vexpand=True, overflow=Gtk.Overflow.HIDDEN); s.pag = pag; s.sel = None; s.arr = None; s.guia = None; s.ed = None; s.herr = None; s.nuevo = None; s.pan = [0, 0]; s.ult = (0, 0); s.update_property([Gtk.AccessibleProperty.LABEL], ['Diapositiva'])
+        super().__init__(focusable=True, hexpand=True, vexpand=True, overflow=Gtk.Overflow.HIDDEN); s.pag = pag; s.sel = None; s.arr = None; s.solo = None; s.cajas = []; s.guia = None; s.ed = None; s.herr = None; s.nuevo = None; s.pan = [0, 0]; s.ult = (0, 0); s.update_property([Gtk.AccessibleProperty.LABEL], ['Diapositiva'])
         g = Gtk.GestureDrag(button=1); g.connect('drag-begin', s._baja); g.connect('drag-update', s._mueve); g.connect('drag-end', s._sube); s.add_controller(g); g = Gtk.GestureClick(button=1); g.connect('pressed', lambda g, n, x, y: s.escribir() if n == 2 and s.sel else None); s.add_controller(g)
         m = Gtk.EventControllerMotion(); m.connect('motion', s._cursor); s.add_controller(m); k = Gtk.EventControllerKey(); s.im = Gtk.IMMulticontext(); k.set_im_context(s.im); s.im.set_client_widget(s); s.im.connect('commit', lambda i, t: s.escribir(t)); k.connect('key-pressed', s._tecla); s.add_controller(k)
         r = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.BOTH_AXES); r.connect('scroll', s._rueda); s.add_controller(r); s.set_has_tooltip(True); s.connect('query-tooltip', s._ayuda)
         f = Gtk.EventControllerFocus(); f.connect('enter', lambda *_: s.im.focus_in()); f.connect('leave', lambda *_: s.im.focus_out()); s.add_controller(f)
+
+    @property
+    def sel(s): return s._sel
+    @sel.setter
+    def sel(s, v): s._sel, s.otras, s.celda = v, [], None          # elegir una figura olvida las otras elegidas y la celda
+
+    def elegidas(s):
+        """Figuras elegidas (la principal y las de Mayús+clic), en el orden de la diapositiva."""
+        ids = {s.sel, *s.otras}; return [f for f in s.pag.dia.shapes if f.shape_id in ids] if s.sel is not None else []
 
     def geo(s):
         """(escala, x, y) de la diapositiva en el lienzo."""
@@ -422,22 +458,44 @@ class Lienzo(Gtk.Widget):
     def do_measure(s, o, f): return 200, 500, -1, -1
     def do_size_allocate(s, w, h, b):
         if s.ed:
-            f = s.figura(); c = s.pag.pin.caja(f) if f else None
+            f = s.figura(); c = s.zona(f) if f else None
             if c:
                 k, ox, oy = s.geo(); m = s.marco
                 if k != s.k_ed: s.k_ed = k; GLib.idle_add(s.vestir)
                 an = max(int((c[2] - m['lIns'] - m['rIns']) * k), 40); s.ed.measure(Gtk.Orientation.HORIZONTAL, -1); s.ed.measure(Gtk.Orientation.VERTICAL, an); s.ed.allocate(an, 4000, -1, None); z = s.ed.get_iter_location(s.ed.get_buffer().get_end_iter()); al = z.y + z.height; alto = (c[3] - m['tIns'] - m['bIns']) * k; y = {'ctr': (alto - al) / 2, 'b': alto - al}.get(m['anchor'], 0)
-                s.ed.allocate(an, max(al, 10), -1, Gsk.Transform().translate(P(int(ox + (c[0] + m['lIns']) * k), int(oy + (c[1] + m['tIns']) * k + y))))
+                cx, cy = ox + (c[0] + c[2] / 2) * k, oy + (c[1] + c[3] / 2) * k; tx, ty = int(ox + (c[0] + m['lIns']) * k), int(oy + (c[1] + m['tIns']) * k + y)        # gira con su figura
+                s.ed.allocate(an, max(al, 10), -1, Gsk.Transform().translate(P(cx, cy)).rotate(0 if es_tabla(f) else f.rotation or 0).translate(P(tx - cx, ty - cy)))
+
+    def zona(s, f):
+        """Caja en puntos donde se escribe: la de la figura o la de la celda elegida de su tabla."""
+        if not es_tabla(f): return s.pag.pin.caja(f)
+        xs, ys = s.pag.pin.rejilla(f); i, j = s.celda; c = f.table.cell(i, j); a, b = (c.span_width, c.span_height) if c.is_merge_origin else (1, 1); return xs[j], ys[i], xs[j + a] - xs[j], ys[i + b] - ys[i]
+
+    def cuerpo(s, f):
+        """txBody que se escribe: el de la figura o el de la celda elegida de su tabla."""
+        return f.table.cell(*s.celda)._tc.get_or_add_txBody() if es_tabla(f) else f._element.find(qn('p:txBody'))
+
+    def celda_en(s, f, px, py):
+        """Celda de la tabla en el punto (px, py); la de origen si está unida a otra."""
+        xs, ys = s.pag.pin.rejilla(f); i, j = (next((n for n in range(len(v) - 1) if q < v[n + 1]), len(v) - 2) for v, q in ((ys, py), (xs, px))); c = f.table.cell(i, j)._tc
+        while c.get('hMerge') in ('1', 'true') or c.get('vMerge') in ('1', 'true'): i, j = (i, j - 1) if c.get('hMerge') in ('1', 'true') else (i - 1, j); c = f.table.cell(i, j)._tc
+        return i, j
 
     def figura(s): return next((f for f in s.pag.dia.shapes if f.shape_id == s.sel), None) if s.sel is not None else None
 
     def do_snapshot(s, sn):
         s.pag.sincronizar(); k, ox, oy = s.geo(); p = s.pag.pin; b = Gsk.RoundedRect(); b.init_from_rect(R(ox, oy, p.ancho * k, p.alto * k), 0); n = rgba('000000'); n.alpha = .25; sn.append_outset_shadow(b, n, 0, 1, 1, 6)
         sn.save(); sn.translate(P(ox, oy)); sn.scale(k, k); p.dibujar(sn, s.pag.dia, s.sel if s.ed else None); sn.restore(); ac = acento('.pptx'); f = s.figura(); c = p.caja(f) if f else None
-        if c:
-            x, y, w, h = ox + c[0] * k, oy + c[1] * k, c[2] * k, c[3] * k; b.init_from_rect(R(x - 1, y - 1, w + 2, h + 2), 0); sn.append_border(b, [1.5] * 4, [ac] * 4)
-            if not s.ed:
-                for px, py in s.asas(c): r = Gsk.RoundedRect(); r.init_from_rect(R(px - 5, py - 5, 10, 10), 5); sn.push_rounded_clip(r); sn.append_color(rgba('FFFFFF'), R(px - 5, py - 5, 10, 10)); sn.pop(); sn.append_border(r, [1.5] * 4, [ac] * 4)
+        for g in s.elegidas():
+            q = p.caja(g)
+            if not q: continue
+            x, y, w, h = ox + q[0] * k, oy + q[1] * k, q[2] * k, q[3] * k; sn.save(); sn.translate(P(x + w / 2, y + h / 2)); sn.rotate(g.rotation or 0); sn.translate(P(-x - w / 2, -y - h / 2)); b.init_from_rect(R(x - 1, y - 1, w + 2, h + 2), 0); sn.append_border(b, [1.5] * 4, [ac] * 4); sn.restore()
+        if c and es_tabla(f) and s.celda:
+            x, y, w, h = s.zona(f); b.init_from_rect(R(ox + x * k, oy + y * k, w * k, h * k), 0); sn.append_border(b, [2] * 4, [ac] * 4)
+        if c and not s.ed and not s.otras:
+            l = s.asas(c)
+            if len(l) == 9: q = Gsk.PathBuilder.new(); q.move_to(*l[1]); q.line_to(*l[8]); sn.append_stroke(q.to_path(), Gsk.Stroke.new(1.5), ac)       # tirador para girar
+            for px, py in l: r = Gsk.RoundedRect(); r.init_from_rect(R(px - 5, py - 5, 10, 10), 5); sn.push_rounded_clip(r); sn.append_color(rgba('FFFFFF'), R(px - 5, py - 5, 10, 10)); sn.pop(); sn.append_border(r, [1.5] * 4, [ac] * 4)
         if not s.ed:
             for n, x, y in s.notas():
                 q = Gsk.RoundedRect(); q.init_from_rect(R(x, y, 24, 24), 7); sn.push_rounded_clip(q); sn.append_color(rgba('FFD166'), R(x, y, 24, 24)); sn.pop(); i = Gtk.IconTheme.get_for_display(s.get_display()).lookup_icon('oficina-comentario-symbolic', None, 16, 1, Gtk.TextDirection.NONE, 0); sn.save(); sn.translate(P(x + 4, y + 4)); i.snapshot_symbolic(sn, 16, 16, [rgba('4A2213')]); sn.restore()
@@ -453,16 +511,17 @@ class Lienzo(Gtk.Widget):
     def asas(s, c):
         k, ox, oy = s.geo()
         if s.linea(): return [(ox + a / PT * k, oy + b / PT * k) for a, b in L.puntas(s.linea())]
-        return [(ox + (c[0] + a * c[2]) * k, oy + (c[1] + b * c[3]) * k) for a, b in ((0, 0), (.5, 0), (1, 0), (0, .5), (1, .5), (0, 1), (.5, 1), (1, 1))]
+        f = s.figura(); cx, cy = ox + (c[0] + c[2] / 2) * k, oy + (c[1] + c[3] / 2) * k; l = [((a - .5) * c[2] * k, (b - .5) * c[3] * k) for a, b in ASAS]
+        return [L.girado(cx + u, cy + v, cx, cy, f.rotation or 0) for u, v in l + ([(0, -c[3] * k / 2 - 22)] if girable(f) else [])]       # la novena gira la figura
 
     def _asa(s, x, y):
-        f = s.figura(); c = s.pag.pin.caja(f) if f and not s.ed else None
+        f = s.figura(); c = s.pag.pin.caja(f) if f and not s.ed and not s.otras else None
         return next((i for i, (a, b) in enumerate(s.asas(c)) if abs(a - x) < 9 and abs(b - y) < 9), None) if c else None
 
     def en(s, x, y):
-        k, ox, oy = s.geo(); px, py = (x - ox) / k, (y - oy) / k
+        k, ox, oy = s.geo(); X, Y = (x - ox) / k, (y - oy) / k
         for f in reversed(list(s.pag.dia.shapes)):
-            c = s.pag.pin.caja(f); g = 6 / k
+            c = s.pag.pin.caja(f); g = 6 / k; px, py = L.girado(X, Y, c[0] + c[2] / 2, c[1] + c[3] / 2, -(f.rotation or 0)) if c else (X, Y)
             if c and f._element.tag == qn('p:cxnSp'):
                 (a, b), (d, e) = ((u / PT, v / PT) for u, v in L.puntas(f)); n = (d - a) ** 2 + (e - b) ** 2; t = min(max(((px - a) * (d - a) + (py - b) * (e - b)) / n, 0), 1) if n else 0
                 if math.hypot(px - a - t * (d - a), py - b - t * (e - b)) <= g: return f
@@ -475,15 +534,27 @@ class Lienzo(Gtk.Widget):
         if s.herr: return s.set_cursor_from_name('text' if s.herr == 'texto' else 'crosshair')
         if s.nota_en(x, y): return s.set_cursor_from_name('pointer')
         if s.linea() and s._asa(x, y) is not None: return s.set_cursor_from_name('crosshair')
-        a = s._asa(x, y); s.set_cursor_from_name(('nw-resize', 'n-resize', 'ne-resize', 'w-resize', 'e-resize', 'sw-resize', 's-resize', 'se-resize')[a] if a is not None else 'move' if s.en(x, y) else 'default')
+        a = s._asa(x, y)
+        if a is None: return s.set_cursor_from_name('move' if s.en(x, y) else 'default')
+        if a == 8: return s.set_cursor_from_name('grab')
+        u, v = ASAS[a]; q = math.degrees(math.atan2(v - .5, u - .5)) + (s.figura().rotation or 0)       # la flecha sigue el giro de la figura
+        s.set_cursor_from_name(('e', 'se', 's', 'sw', 'w', 'nw', 'n', 'ne')[round(q / 45) % 8] + '-resize')
 
     def _baja(s, g, x, y):
         if s.herr: p = s.punto(x, y); s.terminar(); s.nuevo = (p, p); s.ini = p; s.grab_focus(); return
         n = s.nota_en(x, y)
         if n and not s.ed: s.arr = None; return s.pag.comentar(n)
-        a = s._asa(x, y); s.terminar(); s.grab_focus()
-        if a is None: f = s.en(x, y); s.sel = f.shape_id if f else None
-        f = s.figura(); s.arr = (a, s.pag.pin.caja(f), s.pag.pin.caja(f)) if f else None; s.pts = L.puntas(f) if s.linea() else None
+        a = s._asa(x, y); celda = s.ed and s.celda is not None; s.terminar(); s.grab_focus(); s.solo = None
+        if a is None:
+            f = s.en(x, y); ids = [s.sel, *s.otras] if s.sel is not None else []
+            if f and ids and g and g.get_current_event_state() & Gdk.ModifierType.SHIFT_MASK:        # Mayús+clic: agrega o quita de las elegidas
+                ids.remove(f.shape_id) if f.shape_id in ids else ids.append(f.shape_id); s.sel = ids[-1] if ids else None; s.otras = ids[:-1]
+            elif f and f.shape_id in ids and len(ids) > 1: ids.remove(f.shape_id); s.sel = f.shape_id; s.otras = ids; s.solo = f.shape_id       # se arrastran juntas; un clic solo la deja sola
+            elif not f or f.shape_id != s.sel: s.sel = f.shape_id if f else None
+        f = s.figura(); s.arr = (a, s.pag.pin.caja(f), s.pag.pin.caja(f)) if f else None; s.pts = L.puntas(f) if s.linea() else None; s.ini_p = (x, y); s.cajas = [(q, s.pag.pin.caja(q)) for q in s.elegidas() if q.shape_id != s.sel]
+        if es_tabla(f) and a is None:
+            s.celda = s.celda_en(f, *s.punto(x, y))
+            if celda: s.arr = None; GLib.idle_add(lambda: s.escribir() and False)         # escribiendo en una tabla, un clic pasa a otra celda
         if f and s.pag.brocha: s.arr = None; s.pag.aplicar_brocha()
         s.queue_draw()
 
@@ -495,7 +566,13 @@ class Lienzo(Gtk.Widget):
             if s.arr[1] == s.arr[2]: s.pag.antes()
             p[i] = q; L.poner_puntas(s.figura(), *p); s.arr = (i, s.arr[1], (*p[0], *p[1])); s.queue_draw(); return
         if not s.arr or not s.arr[1] or (abs(dx) + abs(dy) < 5 and s.arr[1] == s.arr[2]): return
-        k = s.geo()[0]; a, (x, y, w, h), _ = s.arr; dx, dy = dx / k, dy / k; f = s.figura(); p = s.pag.pin; s.guia = []
+        k = s.geo()[0]; a, (x, y, w, h), _ = s.arr; f = s.figura(); p = s.pag.pin; s.guia = []
+        if a == 8:          # girar: el ángulo del puntero visto desde el centro; con Mayús, de 15 en 15 grados
+            px, py = s.punto(s.ini_p[0] + dx, s.ini_p[1] + dy); q = math.degrees(math.atan2(px - x - w / 2, y + h / 2 - py)); q = round(q / 15) * 15 if g and g.get_current_event_state() & Gdk.ModifierType.SHIFT_MASK else round(q)
+            if s.arr[1] == s.arr[2]: s.pag.antes(); s.poner(f, x, y, w, h)
+            f.rotation = q; s.arr = (a, s.arr[1], ('giro', q)); s.queue_draw(); return
+        dx, dy = dx / k, dy / k
+        if a is not None: dx, dy = L.girado(dx, dy, 0, 0, -(f.rotation or 0))          # al marco de la figura girada
         if a is None:
             x, y = x + dx, y + dy
             for e, v, t, tot in (('x', x, w, p.ancho), ('y', y, h, p.alto)):
@@ -511,16 +588,23 @@ class Lienzo(Gtk.Widget):
             o = s.arr[1]
             if f._element.tag == qn('p:pic') and a in (0, 2, 5, 7) and o[2]:      # las fotos conservan su proporción desde las esquinas
                 n = w * o[3] / o[2]; y = y + h - n if a in (0, 2) else y; h = n
+            if f.rotation: cx, cy = L.girado(x + w / 2, y + h / 2, o[0] + o[2] / 2, o[1] + o[3] / 2, f.rotation); x, y = cx - w / 2, cy - h / 2       # el lado contrario al tirador no se mueve
         if s.arr[1] == s.arr[2]: s.pag.antes()
         s.poner(f, x, y, w, h); s.arr = (a, s.arr[1], (x, y, w, h)); s.queue_draw()
+        for q, c in s.cajas if a is None else (): s.poner(q, c[0] + x - s.arr[1][0], c[1] + y - s.arr[1][1], c[2], c[3])
 
     @staticmethod
-    def poner(f, x, y, w, h): f.left, f.top, f.width, f.height = (Emu(int(v * PT)) for v in (x, y, w, h))
+    def poner(f, x, y, w, h):
+        if es_tabla(f) and f.width and f.height:            # la tabla se estira con sus columnas y filas
+            for l, n, v in ((f.table.columns, 'width', w * PT / f.width), (f.table.rows, 'height', h * PT / f.height)):
+                for c in l if abs(v - 1) > 1e-6 else (): setattr(c, n, Emu(int(getattr(c, n) * v)))
+        f.left, f.top, f.width, f.height = (Emu(int(v * PT)) for v in (x, y, w, h))
 
     def _sube(s, g, dx, dy):
         if s.nuevo: (a, b), h = s.nuevo, s.herr; s.nuevo = s.herr = None; s.pag.crear_figura(h, a, b); return
         if s.arr and s.arr[1] != s.arr[2]: s.pag.despues()
-        s.arr, s.guia = None, None; s.queue_draw()
+        elif s.solo is not None and s.arr: s.sel = s.solo
+        s.arr, s.guia, s.solo = None, None, None; s.queue_draw()
 
     def _tecla(s, c, k, cod, m):
         n = (Gdk.keyval_name(k) or '').replace('KP_', ''); f = s.figura(); C = m & MANDO
@@ -530,7 +614,9 @@ class Lienzo(Gtk.Widget):
         if n in ('Return', 'Enter', 'F2') and f: s.escribir(); return True
         d = {'Up': (0, -1), 'Down': (0, 1), 'Left': (-1, 0), 'Right': (1, 0)}.get(n)
         if d and f:
-            x, y, w, h = s.pag.pin.caja(f); q = 1 if C else 8; s.pag.antes(); s.poner(f, x + d[0] * q, y + d[1] * q, w, h); s.pag.despues(); return True
+            q = 1 if C else 8; s.pag.antes()
+            for g in s.elegidas(): x, y, w, h = s.pag.pin.caja(g); s.poner(g, x + d[0] * q, y + d[1] * q, w, h)
+            s.pag.despues(); return True
         if d or n in ('Page_Up', 'Page_Down'): s.pag.ir(s.pag.i + (1 if n in ('Page_Down', 'Down', 'Right') else -1)); return True
         if n in ('Tab', 'ISO_Left_Tab') and not C:
             l = [f.shape_id for f in s.pag.dia.shapes if s.pag.pin.clase(f) not in ('dt', 'ftr', 'sldNum')]
@@ -540,20 +626,27 @@ class Lienzo(Gtk.Widget):
 
     # ----- escribir texto -----
     def escribir(s, t=None):
-        f = s.figura()
-        if s.ed or not f or not f.has_text_frame or not s.pag.pin.caja(f): return
-        if f._element.find(qn('p:txBody')) is None: f.text_frame
-        pin, dia = s.pag.pin, s.pag.dia; te = pin.tema(dia); s.marco = pin.marco(f, dia); pin.ajustar(f, te, dia, pin.caja(f), s.marco); ps = f._element.find(qn('p:txBody')).findall(qn('a:p')); e = pin.efectivo(f, te, dia, ps[0], ps[0].find(qn('a:r')))
+        f = s.figura(); tb = es_tabla(f)
+        if s.ed or not f or not (tb or f.has_text_frame) or not s.pag.pin.caja(f): return
+        pin, dia = s.pag.pin, s.pag.dia; te = pin.tema(dia)
+        if tb:          # en una tabla se escribe en la celda elegida, con las medidas con que se dibuja
+            n, m = len(f.table.rows), len(f.table.columns); s.celda = tuple(min(v, z - 1) for v, z in zip(s.celda or (0, 0), (n, m))); pin.celda = s.celda; ps = s.cuerpo(f).findall(qn('a:p'))
+            s.marco = {'lIns': 7.2, 'rIns': 7.2, 'tIns': 3.6, 'bIns': 3.6, 'anchor': 't', 'k': 1}; e = pin.efectivo(Falso(f), te, s.pag.p.slides[0], ps[0], ps[0].find(qn('a:r'))); tc = f.table.cell(*s.celda)._tc; bl = pin.titulos(f, s.celda[0], tc); c = rgba('FFFFFF') if bl else e.get('color') or rgba('000000')
+            if bl and tc.find('.//' + qn('a:rPr') + '[@b]') is None: e['b'] = True
+        else:
+            if f._element.find(qn('p:txBody')) is None: f.text_frame
+            s.marco = pin.marco(f, dia); pin.ajustar(f, te, dia, pin.caja(f), s.marco); ps = f._element.find(qn('p:txBody')).findall(qn('a:p')); e = pin.efectivo(f, te, dia, ps[0], ps[0].find(qn('a:r'))); c = e.get('color') or te.color(etree.fromstring('<a xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:schemeClr val="tx1"/></a>')) or rgba('000000')
         s.ed = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, accepts_tab=False); s.ed.add_css_class('texto-diapositiva'); b = s.ed.get_buffer(); b.set_enable_undo(False); b.set_text('\n'.join(texto_p(p) for p in ps)); b.set_enable_undo(True)
-        c = e.get('color') or te.color(etree.fromstring('<a xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:schemeClr val="tx1"/></a>')) or rgba('000000'); css = Gtk.CssProvider(); s.ed.get_style_context().add_provider(css, 800); ed = s.ed; s.k_ed = s.geo()[0]
+        css = Gtk.CssProvider(); s.ed.get_style_context().add_provider(css, 800); ed = s.ed; s.k_ed = s.geo()[0]
         def vestir():
             if s.ed is not ed: return False
             q = pin.fuente(e, s.marco['k'] * s.geo()[0]); ed.set_left_margin(int(e['marL'] * s.geo()[0]))
-            css.load_from_string('textview { font-family: %s; font-size: %.2fpx; font-weight: %d; font-style: %s; color: %s; caret-color: %s; }' % (', '.join(x.strip() if x.strip() in ('Sans', 'Serif') else '"%s"' % x.strip() for x in (q.get_family() or 'Sans').split(',')), q.get_size() / Pango.SCALE, 700 if e.get('b') else 400, 'italic' if e.get('i') else 'normal', c.to_string(), c.to_string())); s.reacomodar(); return False
+            css.load_from_string('textview { font-family: %s; font-size: %.2fpx; font-weight: %d; font-style: %s; color: %s; caret-color: %s; }' % (', '.join(x.strip() if x.strip() in ('Sans', 'Serif') else '"%s"' % x.strip() for x in (q.get_family() or 'Sans').split(',')), q.get_size() / Pango.SCALE, 700 if e.get('b') else 400, 'italic' if e.get('i') else 'normal', c.to_string(), c.to_string())); ly = ed.create_pango_layout('A'); ly.set_font_description(q); ls = e.get('lnSpc', ('', 0))
+            g = int(max((ls[1] / 100000 if ls[0] == 'spcPct' else 1) - s.marco.get('red', 0) - 1, 0) * ly.get_line(0).get_height() / Pango.SCALE); ed.set_pixels_above_lines(g); ed.set_pixels_inside_wrap(g); s.reacomodar(); return False       # el interlineado, igual que al dibujar
         s.vestir = vestir; vestir()
         s.ed.set_justification({'ctr': Gtk.Justification.CENTER, 'r': Gtk.Justification.RIGHT}.get(e['algn'], Gtk.Justification.LEFT)); s.ed.set_parent(s); b.connect('changed', lambda b: (s.reacomodar(), setattr(s.pag, 'modificado', True)))
-        k = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE); k.connect('key-pressed', lambda c, k, q, m: (s.terminar(), s.grab_focus(), True)[2] if k == Gdk.KEY_Escape else False); s.ed.add_controller(k)
-        if t: b.set_text(t) if not f.text_frame.text.strip() else b.insert(b.get_end_iter(), t)
+        k = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE); k.connect('key-pressed', lambda c, k, q, m: (s.terminar(), s.grab_focus(), True)[2] if k == Gdk.KEY_Escape else (s.otra_celda(-1 if k == Gdk.KEY_ISO_Left_Tab or m & Gdk.ModifierType.SHIFT_MASK else 1), True)[1] if tb and k in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab) else False); s.ed.add_controller(k)
+        if t: b.set_text(t) if not ''.join(texto_p(p) for p in ps).strip() else b.insert(b.get_end_iter(), t)
         b.place_cursor(b.get_end_iter()); s.ed.grab_focus(); s.queue_allocate(); s.queue_draw()
 
     def reacomodar(s):          # GtkTextView mide bien su alto hasta después de validar las líneas
@@ -561,17 +654,28 @@ class Lienzo(Gtk.Widget):
 
     def terminar(s):
         if not s.ed: return
-        e, s.ed = s.ed, None; b = e.get_buffer(); t = b.get_text(*b.get_bounds(), False); f = s.figura(); e.unparent()
-        if f and t != '\n'.join(texto_p(p) for p in f._element.find(qn('p:txBody')).findall(qn('a:p'))): s.pag.antes(); poner_texto(f, t); s.pag.despues()
+        e, s.ed = s.ed, None; s.pag.pin.celda = None; b = e.get_buffer(); t = b.get_text(*b.get_bounds(), False); f = s.figura(); e.unparent(); q = s.cuerpo(f) if f else None
+        if f and t != '\n'.join(texto_p(p) for p in q.findall(qn('a:p'))):
+            s.pag.antes(); poner_texto(q, t)
+            if es_tabla(f): s.pag.crecer(f)
+            s.pag.despues()
         s.queue_draw()
+
+    def otra_celda(s, d):
+        """Pasa a escribir en la celda siguiente (d=1) o anterior (d=-1), sin las tapadas por una unión."""
+        s.terminar(); f = s.figura(); m = len(f.table.columns); n = len(f.table.rows) * m; i = s.celda[0] * m + s.celda[1]
+        for _ in range(n):
+            i = (i + d) % n
+            if not f.table.cell(*divmod(i, m)).is_spanned: break
+        s.celda = divmod(i, m); s.escribir()
 
 
 def texto_p(p): return ''.join(' ' if h.tag == qn('a:br') else h.findtext(qn('a:t')) or '' for h in p if h.tag in (qn('a:r'), qn('a:br'), qn('a:fld')))
 
 
-def poner_texto(f, t):
-    """Cambia solo los párrafos distintos; conserva el formato del primero de sus trozos."""
-    b = f._element.find(qn('p:txBody')); ps = b.findall(qn('a:p')); v, n = [texto_p(p) for p in ps], t.split('\n'); a = z = 0
+def poner_texto(b, t):
+    """Cambia solo los párrafos distintos del txBody; conserva el formato del primero de sus trozos."""
+    ps = b.findall(qn('a:p')); v, n = [texto_p(p) for p in ps], t.split('\n'); a = z = 0
     while a < min(len(v), len(n)) and v[a] == n[a]: a += 1
     while z < min(len(v), len(n)) - a and v[-1 - z] == n[-1 - z]: z += 1
     med = ps[a:len(ps) - z]; ref = copy.deepcopy((med or ps)[0 if med else max(a - 1, 0)]); sig = ps[len(ps) - z] if z else None
@@ -600,7 +704,7 @@ class Diapositivas(Pagina):
         s.pin = Pintor(s.p, s); s.lista = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE); s.lista.add_css_class('diapositivas'); s.lista.connect('row-selected', s._elige); s.lz = Lienzo(s)
         m = Gio.Menu(); ac = Gio.SimpleActionGroup(); a = Gio.SimpleAction.new('nueva', GLib.VariantType('i')); a.connect('activate', lambda a, v: s.agregar(v.get_int32())); ac.add_action(a); s.insert_action_group('dia', ac)
         for i, l in enumerate(s.p.slide_layouts): m.append(l.name or 'Diseño %d' % (i + 1), 'dia.nueva(%d)' % i)
-        pie = caja(boton('oficina-subir-symbolic', 'Subir diapositiva', lambda: s.mover(-1)), boton('oficina-bajar-symbolic', 'Bajar diapositiva', lambda: s.mover(1)), boton('oficina-quitar-symbolic', 'Quitar diapositiva', s.quitar), esp=0, halign=Gtk.Align.CENTER); pie.add_css_class('pie'); s.ampliar = None; s.brocha = None; s.rh, s.rv = ReglaLienzo(s), ReglaLienzo(s, True); s.rh.set_margin_start(20)
+        pie = caja(boton('oficina-subir-symbolic', 'Subir diapositiva', lambda: s.mover(-1)), boton('oficina-bajar-symbolic', 'Bajar diapositiva', lambda: s.mover(1)), boton('oficina-duplicar-symbolic', 'Duplicar diapositiva', lambda: s.duplicar()), boton('oficina-quitar-symbolic', 'Quitar diapositiva', s.quitar), esp=0, halign=Gtk.Align.CENTER); pie.add_css_class('pie'); s.ampliar = None; s.brocha = None; s.rh, s.rv = ReglaLienzo(s), ReglaLienzo(s, True); s.rh.set_margin_start(20)
         s.sw = Gtk.ScrolledWindow(child=s.lista, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER, width_request=190); c = caja(caja(s.sw, pie, vertical=True, esp=0), caja(s.rh, caja(s.rv, s.lz, esp=0, vexpand=True), vertical=True, esp=0, hexpand=True), esp=0, vexpand=True); c.add_css_class('escritorio'); s.rehacer_lista(); s.con_barra(c, tarjeta=lambda b: b)
         k = Gtk.EventControllerKey(); k.connect('key-pressed', lambda c, k, *_: k in (Gdk.KEY_Delete, Gdk.KEY_BackSpace) and (s.quitar(), True)[1]); s.lista.add_controller(k)
 
@@ -662,7 +766,15 @@ class Diapositivas(Pagina):
         s.lz.terminar(); s.antes(); ds = list(s.p.slide_layouts)
         if dis is None:
             act = next((i for i, l in enumerate(ds) if l == s.dia.slide_layout), 0); dis = act if act else min(1, len(ds) - 1)
-        s.p.slides.add_slide(ds[dis]); l = s.ids; e = l[-1]; l.remove(e); s.i += 1; l.insert(s.i, e); s.lz.sel = None; s.despues(True); GLib.idle_add(lambda: s.ir(s.i) and False)
+        s._junto(s.p.slides.add_slide(ds[dis]))
+
+    def duplicar(s): s.lz.terminar(); s.antes(); s._junto(L.duplicar(s.p, s.dia))
+
+    def _junto(s, n):
+        """Pasa la diapositiva nueva n, que quedó al final, después de la actual."""
+        l = s.ids; e = l[-1]; l.remove(e); s.i += 1; l.insert(s.i, e); s.lz.sel = None
+        if L.hay_numeros(s.p) and not L.numeros(n): L.poner_numero(n, s.i + 1)         # con números en las demás, también lleva el suyo
+        s.despues(True); GLib.idle_add(lambda: s.ir(s.i) and False)
 
     def quitar(s):
         if len(s.p.slides) < 2: return s.avisar('Es la única diapositiva')
@@ -754,7 +866,10 @@ class Diapositivas(Pagina):
         f = s.lz.figura()
         if f is None: return s.avisar('Elige primero una figura')
         s.lz.terminar(); e = f._element; t = e.getparent(); s.antes()
-        if n == 'copia': c = copy.deepcopy(e); t.insert(t.index(e) + 1, c); i = max(int(x.get('id', 0)) for x in t.iter(qn('p:cNvPr'))) + 1; c.find('.//' + qn('p:cNvPr')).set('id', str(i)); s.dia.__dict__.pop('shapes', None); s.lz.sel = i; g = s.lz.figura(); s.lz.poner(g, *(v + d for v, d in zip(s.pin.caja(f), (14, 14, 0, 0))))
+        if n == 'copia':
+            c = copy.deepcopy(e); t.insert(t.index(e) + 1, c); i = max(int(x.get('id', 0)) for x in t.iter(qn('p:cNvPr'))) + 1
+            for j, x in enumerate(c.iter(qn('p:cNvPr'))): x.set('id', str(i + j))          # las figuras de un grupo también llevan id nuevo
+            s.dia.__dict__.pop('shapes', None); s.lz.sel = i; g = s.lz.figura(); s.lz.poner(g, *(v + d for v, d in zip(s.pin.caja(f), (14, 14, 0, 0))))
         else:
             t.remove(e); k = [i for i, x in enumerate(t) if x.tag in (qn('p:sp'), qn('p:pic'), qn('p:cxnSp'), qn('p:grpSp'), qn('p:graphicFrame'))]; t.insert((k[-1] + 1 if n == 'frente' else k[0]) if k else len(t), e)
         s.despues()
@@ -769,8 +884,58 @@ class Diapositivas(Pagina):
         W, H = s.p.slide_width, s.p.slide_height; k = min(W * .7 / f.width, H * .7 / f.height, 1); f.width, f.height = int(f.width * k), int(f.height * k); f.left, f.top = (W - f.width) // 2, (H - f.height) // 2; s.despues(); s.lz.sel = f.shape_id; s.lz.grab_focus()
 
     def quitar_figura(s):
-        f = s.lz.figura()
-        if f: s.antes(); f._element.getparent().remove(f._element); s.lz.sel = None; s.despues()
+        l = s.lz.elegidas()
+        if l: s.antes(); [f._element.getparent().remove(f._element) for f in l]; s.lz.sel = None; s.despues()
+
+    # ----- girar, alinear y agrupar -----
+    def girar(s, g):
+        """Gira g grados las figuras elegidas; 0 las endereza."""
+        s.lz.terminar(); l = [f for f in s.lz.elegidas() if f._element.tag != qn('p:graphicFrame') and s.pin.caja(f)]
+        if not l: return s.avisar('Elige primero una figura, imagen o cuadro de texto')
+        s.antes(); [L.girar(f, g) for f in l]; s.despues()
+
+    def alinear_figuras(s, modo):
+        s.lz.terminar(); l = [f for f in s.lz.elegidas() if s.pin.caja(f)]
+        if not l: return s.avisar('Elige primero una figura')
+        s.antes(); L.acomodar(l, modo, s.p.slide_width, s.p.slide_height); s.despues()
+
+    def agrupar(s):
+        s.lz.terminar(); l = s.lz.elegidas()
+        if len(l) < 2: return s.avisar('Elige dos o más figuras con Mayús+clic')
+        if any(f.is_placeholder for f in l): return s.avisar('El título y los cuadros del diseño no se pueden agrupar')
+        s.antes(); s.lz.sel = L.agrupar(s.dia, l); s.despues()
+
+    def desagrupar(s):
+        s.lz.terminar(); f = s.lz.figura()
+        if f is None or f._element.tag != qn('p:grpSp'): return s.avisar('Elige primero un grupo')
+        s.antes(); ids = L.desagrupar(s.dia, f); s.lz.sel = ids[-1] if ids else None; s.lz.otras = ids[:-1]; s.despues()
+
+    # ----- tablas -----
+    def insertar_tabla(s, filas=3, cols=3):
+        s.lz.terminar(); s.antes(); W, H = s.p.slide_width, s.p.slide_height; w, h = min(cols * 120 * PT, int(W * .9)), filas * 32 * PT
+        f = s.dia.shapes.add_table(filas, cols, (W - w) // 2, max((H - h) // 2, 0), w, h); s.despues(); s.lz.sel = f.shape_id; s.lz.celda = (0, 0); s.lz.grab_focus()
+
+    def cambiar_tabla(s, eje, d):
+        """Agrega una fila o columna ('f' o 'c') antes (d=0) o después (d=1) de la celda elegida, o quita la suya (d=-1)."""
+        s.lz.terminar(); f = s.lz.figura()
+        if not es_tabla(f): return s.avisar('Elige primero una tabla')
+        if L.unidas(f): return s.avisar('Esta tabla tiene celdas unidas; no se le pueden agregar ni quitar filas o columnas')
+        n = len(f.table.rows if eje == 'f' else f.table.columns); c = list(s.lz.celda or (0, 0)); k = eje == 'c'
+        if d < 0 and n < 2: return s.avisar('La tabla necesita al menos una ' + ('columna' if k else 'fila'))
+        s.antes(); L.sacar(f, eje, c[k]) if d < 0 else L.meter(f, eje, c[k], d); c[k] = min(c[k], n - 2) if d < 0 else c[k] + d; s.despues(); s.lz.celda = tuple(c)
+
+    def crecer(s, f):
+        """Agranda las filas de la tabla cuyo texto ya no cabe."""
+        t = s.pin.tema(s.dia); xs, _ = s.pin.rejilla(f); r0 = s.p.slides[0]; cambio = False
+        for r in f.table.rows:
+            h = max((s.pin.componer(c._tc.find(qn('a:txBody')), Falso(f), t, r0, xs[j + 1] - xs[j] - 14)[1] + 7.2 for j, c in enumerate(r.cells) if not c.is_spanned and c._tc.find(qn('a:txBody')) is not None), default=0)
+            if h * PT > r.height: r.height = Emu(int(h * PT)); cambio = True
+        if cambio: f.height = sum(r.height for r in f.table.rows)
+
+    # ----- números -----
+    def numerar(s):
+        """Pone o quita el número en todas las diapositivas."""
+        s.lz.terminar(); s.antes(True); L.numerar(s.p, not L.hay_numeros(s.p)); s.despues(True)
 
     def con_texto(s, fr=None, fp=None):
         """Aplica fr(rPr) a todos los trozos y fp(párrafo) a todos los párrafos de la figura elegida."""
@@ -805,6 +970,8 @@ class Diapositivas(Pagina):
         s.con_texto(g)
 
     def alinear(s, a): s.con_texto(fp=lambda p: p._p.get_or_add_pPr().set('algn', a))
+    def interlineado(s, v): s.con_texto(fp=lambda p: setattr(p, 'line_spacing', v))         # a:lnSpc/a:spcPct
+    def _interlineado(s): e = (s._ef() or {}).get('lnSpc'); return round(e[1] / 100000, 2) if e and e[0] == 'spcPct' else 1.0
 
     def fondo(s, c, todas=False):
         s.lz.terminar(); s.antes(todas)
@@ -849,30 +1016,52 @@ class Diapositivas(Pagina):
             sn = Gtk.Snapshot.new(); sn.scale(k, k); s.pin.dibujar(sn, d, marcas=False); t = r.render_texture(sn.to_node(), R(0, 0, int(s.pin.ancho * k), int(s.pin.alto * k))); ims.append(Image.open(io.BytesIO(t.save_to_png_bytes().get_data())).convert('RGB'))
         ims[0].save(ruta, 'PDF', resolution=200, save_all=True, append_images=ims[1:])
 
-    SIN, TEX, FIG = ('fondo', 'diseno', 'tema', 'trans'), ('letra', 'menos', 'tam', 'mast', 'b', 'i', 'u', 'color', 'alinear'), ('relleno', 'borde')
+    SIN, TEX, FIG, OBJ = ('fondo', 'diseno', 'tema', 'trans'), ('letra', 'menos', 'tam', 'mast', 'b', 'i', 'u', 'color', 'alinear', 'interlinea'), ('relleno', 'borde'), ('girar', 'organizar', 'celdas')
+
+    def _nueva_tabla(s, c):
+        f, k = (Gtk.SpinButton.new_with_range(1, n, 1) for n in (30, 12)); f.set_value(3); k.set_value(3); g = Gtk.Grid(row_spacing=6, column_spacing=12); ok = Gtk.Button(label='Insertar'); ok.add_css_class('suggested-action'); ok.connect('clicked', lambda _: (c(), s.insertar_tabla(f.get_value_as_int(), k.get_value_as_int())))
+        for i, (t, w) in enumerate((('Filas', f), ('Columnas', k))): g.attach(Gtk.Label(label=t, xalign=0), 0, i, 1, 1); g.attach(w, 1, i, 1, 1)
+        return caja(titulo('Insertar tabla'), g, ok, vertical=True)
+
+    def _organizar(s, c):
+        l = s.lz.elegidas(); f = s.lz.figura(); b = lambda k, i, t: boton('oficina-%s-symbolic' % i, t, lambda: (c(), s.alinear_figuras(k)))
+        g, d = boton(None, '', lambda: (c(), s.agrupar()), 'Agrupar'), boton(None, '', lambda: (c(), s.desagrupar()), 'Desagrupar'); g.set_sensitive(len(l) > 1); d.set_sensitive(f is not None and f._element.tag == qn('p:grpSp'))
+        return caja(titulo('Alinear con la diapositiva' if len(l) < 2 else 'Alinear'), fila(b('l', 'alizq', 'Izquierda'), b('c', 'alcentro', 'Centro'), b('r', 'alder', 'Derecha')), fila(b('t', 'alarriba', 'Arriba'), b('m', 'almedio', 'En medio'), b('b', 'alabajo', 'Abajo')),
+                    titulo('Distribuir'), fila(b('h', 'repartirh', 'Repartir a lo ancho'), b('v', 'repartirv', 'Repartir a lo alto')), Gtk.Separator(), fila(g, d), vertical=True)
+
+    def _mas(s, c):
+        f = s.lz.figura(); luego = lambda f: lambda: GLib.timeout_add(150, lambda: f() and False); x = f._element.tag if f is not None else None
+        l = [('Duplicar figura', lambda: s.orden_figura('copia')), ('Traer al frente', lambda: s.orden_figura('frente')), ('Enviar al fondo', lambda: s.orden_figura('atras'))]
+        l += [('Insertar fila abajo', lambda: s.cambiar_tabla('f', 1)), ('Insertar columna a la derecha', lambda: s.cambiar_tabla('c', 1)), ('Quitar fila', lambda: s.cambiar_tabla('f', -1)), ('Quitar columna', lambda: s.cambiar_tabla('c', -1))] if es_tabla(f) else []
+        l += ([('Agrupar', s.agrupar)] if len(s.lz.elegidas()) > 1 else []) + ([('Desagrupar', s.desagrupar)] if x == qn('p:grpSp') else []) + ([('Girar 90° a la derecha', lambda: s.girar(90))] if x not in (None, qn('p:graphicFrame')) else []) + ([('Interlineado 1.5', lambda: s.interlineado(1.5))] if x == qn('p:sp') else [])
+        l += [('Insertar tabla', s.insertar_tabla), ('Insertar imagen…', lambda: s.pedir_imagen()), ('Comentario…', luego(s.comentar)), ('Duplicar diapositiva', s.duplicar), ('Quitar los números de diapositiva' if L.hay_numeros(s.p) else 'Numerar las diapositivas', s.numerar),
+              ('Imprimir…', lambda: s.activate_action('win.imprimir', None)), ('Mostrar u ocultar las reglas', lambda: [r.set_visible(not r.get_visible()) for r in (s.rh, s.rv)])]
+        return opciones(l, None, lambda f: f(), c)
 
     def herramientas(s, b):
         e = lambda: s._ef() or {}; B = b.boton; ds = lambda: list(s.p.slide_layouts); dis = lambda c, al, el=None: caja(muestras([(l.name or 'Diseño %d' % (i + 1), i, s._ver_diseno(l)) for i, l in enumerate(ds())], 3, 96, int(96 * s.pin.alto / s.pin.ancho), al, c, el))
         def todas(c, al, l): q = Gtk.CheckButton(label='En todas las diapositivas'); return caja(l(lambda x: (c(), al(x, q.get_active()))), q, vertical=True)
-        B('buscar', 'oficina-buscar-symbolic', 'Buscar (Ctrl+F)', lambda: s.activate_action('win.buscar', None)); B('nueva', 'oficina-mas-symbolic', 'Diapositiva nueva', lambda: s.agregar()); b.menu('nuevas', 'Elegir diseño de la diapositiva nueva', lambda c: dis(c, s.agregar), 'oficina-flecha-symbolic').set_always_show_arrow(False); B('imagen', 'oficina-imagen-symbolic', 'Insertar imagen', lambda: s.pedir_imagen()); b.separar()
+        B('buscar', 'oficina-buscar-symbolic', 'Buscar (Ctrl+F)', lambda: s.activate_action('win.buscar', None)); B('nueva', 'oficina-mas-symbolic', 'Diapositiva nueva', lambda: s.agregar()); b.menu('nuevas', 'Elegir diseño de la diapositiva nueva', lambda c: dis(c, s.agregar), 'oficina-flecha-symbolic').set_always_show_arrow(False); B('imagen', 'oficina-imagen-symbolic', 'Insertar imagen', lambda: s.pedir_imagen()); b.menu('tabla', 'Insertar tabla', s._nueva_tabla, 'oficina-tabla-symbolic').set_always_show_arrow(False); b.separar()
         B('des', 'oficina-deshacer-symbolic', 'Deshacer (Ctrl+Z)', s.deshacer); B('reh', 'oficina-rehacer-symbolic', 'Rehacer (Ctrl+Shift+Z)', s.rehacer); B('imprimir', 'oficina-imprimir-symbolic', 'Imprimir (Ctrl+P)', lambda: s.activate_action('win.imprimir', None)); B('brocha', 'oficina-brocha-symbolic', 'Copiar formato', s.tomar_formato, True)
         b.menu('zoom', 'Zoom', lambda c: opciones([('Ajustar', None)] + [('%d%%' % z, z / 100) for z in (50, 75, 100, 125, 150, 200, 300)], s.ampliar, s.poner_zoom, c), ancho=6); b.separar()
         B('elegir', 'oficina-puntero-symbolic', 'Elegir (Esc)', lambda: s.lz.usar(None), True); B('texto', 'oficina-texto-symbolic', 'Cuadro de texto', lambda: s.lz.usar('texto'), True)
         b.menu('forma', 'Formas', lambda c: muestras([(n, k, _ver_forma(k)) for n, k in FORMAS], 4, 30, 24, lambda k: GLib.idle_add(lambda: s.lz.usar(('forma', k)) and False), c, texto=False), 'oficina-formas-symbolic').set_always_show_arrow(False); b.menu('linea', 'Líneas', lambda c: fila(*[boton('oficina-%s-symbolic' % i, n, lambda k=k: (c(), GLib.idle_add(lambda: s.lz.usar(('linea', k)) and False))) for n, k, i in LINEAS]), 'oficina-linea-symbolic'); b.separar()
         B('nota', 'oficina-comentario-symbolic', 'Comentario', lambda: s.comentar()); b.separar()
-        b.tinte('relleno', 'Color de relleno', lambda c: paleta(RELLENOS, lambda x: (c(), s.pintar('fill', x))), 'oficina-relleno-symbolic'); b.tinte('borde', 'Borde', lambda c: caja(paleta(RELLENOS, lambda x: (c(), s.pintar('line', x))), fila(*[boton(None, 'Grosor %d' % g, lambda g=g: (c(), s.grosor(g)), '%d pt' % g) for g in (1, 2, 4, 8)]), vertical=True), 'oficina-editar-symbolic'); b.separar()
+        b.tinte('relleno', 'Color de relleno', lambda c: paleta(RELLENOS, lambda x: (c(), s.pintar('fill', x))), 'oficina-relleno-symbolic'); b.tinte('borde', 'Borde', lambda c: caja(paleta(RELLENOS, lambda x: (c(), s.pintar('line', x))), fila(*[boton(None, 'Grosor %d' % g, lambda g=g: (c(), s.grosor(g)), '%d pt' % g) for g in (1, 2, 4, 8)]), vertical=True), 'oficina-editar-symbolic')
+        b.menu('girar', 'Girar', lambda c: opciones([('Girar 90° a la derecha', 90), ('Girar 90° a la izquierda', -90), ('Quitar el giro', 0)], None, s.girar, c), 'oficina-rotar-symbolic').set_always_show_arrow(False); b.menu('organizar', 'Alinear y agrupar', s._organizar, 'oficina-alcentro-symbolic').set_always_show_arrow(False)
+        b.menu('celdas', 'Filas y columnas', lambda c: opciones([('Insertar fila arriba', ('f', 0)), ('Insertar fila abajo', ('f', 1)), ('Insertar columna a la izquierda', ('c', 0)), ('Insertar columna a la derecha', ('c', 1)), ('Quitar fila', ('f', -1)), ('Quitar columna', ('c', -1))], None, lambda v: s.cambiar_tabla(*v), c), 'oficina-celdas-symbolic').set_always_show_arrow(False); b.separar()
         b.menu('letra', 'Letra', lambda c: menu_letra(s.pin.familias, e().get('f'), s.letra, c), ancho=8); B('menos', 'oficina-menos-symbolic', 'Letra más chica (Ctrl+[)', lambda: s.tam(-2)); b.menu('tam', 'Tamaño', lambda c: menu_tam(e().get('sz'), lambda t: s.tam(fijo=t), c), ancho=2).set_always_show_arrow(False); b.p['tam'].add_css_class('numero'); B('mast', 'oficina-mas-symbolic', 'Letra más grande (Ctrl+])', lambda: s.tam(2)); b.separar()
         for n, i, t in (('b', 'bold', 'Negrita (Ctrl+B)'), ('i', 'italic', 'Cursiva (Ctrl+I)'), ('u', 'underline', 'Subrayado (Ctrl+U)')): B(n, 'oficina-%s-symbolic' % i, t, lambda n=n: s.alternar(n), True)
-        b.tinte('color', 'Color del texto', lambda c: paleta(COLORES, lambda x: (c(), s.color(x))), 'oficina-letra-symbolic'); b.menu('alinear', 'Alineación', lambda c: fila(*[boton('oficina-%s-symbolic' % i, t, lambda k=k: (c(), s.alinear(k))) for k, i, t in (('l', 'left', 'Izquierda'), ('ctr', 'center', 'Centro'), ('r', 'right', 'Derecha'))]), 'oficina-left-symbolic'); b.separar()
+        b.tinte('color', 'Color del texto', lambda c: paleta(COLORES, lambda x: (c(), s.color(x))), 'oficina-letra-symbolic'); b.menu('alinear', 'Alineación', lambda c: fila(*[boton('oficina-%s-symbolic' % i, t, lambda k=k: (c(), s.alinear(k))) for k, i, t in (('l', 'left', 'Izquierda'), ('ctr', 'center', 'Centro'), ('r', 'right', 'Derecha'))]), 'oficina-left-symbolic')
+        b.menu('interlinea', 'Interlineado', lambda c: opciones([('Sencillo', 1.0), ('1.15', 1.15), ('1.5', 1.5), ('Doble', 2.0)], s._interlineado(), s.interlineado, c), 'oficina-interlineado-symbolic').set_always_show_arrow(False); b.separar()
         for n, t, f in (('fondo', 'Fondo', lambda c: todas(c, s.fondo, lambda al: paleta(RELLENOS_F, al))), ('diseno', 'Diseño', lambda c: dis(c, lambda i: s.disenar(ds()[i]), next((i for i, l in enumerate(ds()) if l == s.dia.slide_layout), None))), ('tema', 'Tema', lambda c: muestras([(n, n, _ver_tema(n)) for n in L.TEMAS], 3, 96, 54, s.tematizar, c, L.tema_de(s.dia.slide_layout.slide_master))),
                         ('trans', 'Transición', lambda c: todas(c, s.transicion, lambda al: opciones(L.TRANS, L.leer_trans(s.dia), al, lambda: None)))): b.menu(n, t, f, ancho=len(t)).set_always_show_arrow(False); b.texto(n, t); b.p[n].l.set_ellipsize(Pango.EllipsizeMode.NONE); b.separar()
-        luego = lambda f: lambda: GLib.timeout_add(150, lambda: f() and False)
-        b.menu('mas', 'Más', lambda c: opciones([('Duplicar figura', lambda: s.orden_figura('copia')), ('Traer al frente', lambda: s.orden_figura('frente')), ('Enviar al fondo', lambda: s.orden_figura('atras')), ('Insertar imagen…', lambda: s.pedir_imagen()), ('Comentario…', luego(s.comentar)), ('Imprimir…', lambda: s.activate_action('win.imprimir', None)), ('Mostrar u ocultar las reglas', lambda: [r.set_visible(not r.get_visible()) for r in (s.rh, s.rv)])], None, lambda f: f(), c), 'oficina-puntos-symbolic').set_always_show_arrow(False)
-        b.c.append(Gtk.Box(hexpand=True)); B('ver', 'oficina-presentar-symbolic', 'Presentar (F5)', s.presentar); B('plegar', 'oficina-plegar-symbolic', 'Ocultar la barra (F10)', lambda: s.activate_action('win.formato', None)); b.fuera = set(s.TEX + s.FIG); b.adaptar('imprimir', 'buscar', 'nota', 'imagen', 'brocha', 'u', 'nuevas', 'letra', 'zoom', 'reh', 'alinear', 'menos', 'mast', 'linea')
+        b.menu('mas', 'Más', s._mas, 'oficina-puntos-symbolic').set_always_show_arrow(False)
+        b.c.append(Gtk.Box(hexpand=True)); B('ver', 'oficina-presentar-symbolic', 'Presentar (F5)', s.presentar); B('plegar', 'oficina-plegar-symbolic', 'Ocultar la barra (F10)', lambda: s.activate_action('win.formato', None)); b.fuera = set(s.TEX + s.FIG + s.OBJ); b.adaptar('celdas', 'organizar', 'girar', 'interlinea', 'tabla', 'imprimir', 'buscar', 'nota', 'imagen', 'brocha', 'u', 'nuevas', 'letra', 'zoom', 'reh', 'alinear', 'menos', 'mast', 'linea')
 
     def estado(s, b):
-        e = s._ef() or {}; f = s.lz.figura(); h = s.lz.herr; pic = f is not None and f._element.tag in (qn('p:pic'), qn('p:cxnSp')); raro = f is not None and f._element.tag in (qn('p:graphicFrame'), qn('p:grpSp'))
-        b.contexto(s.TEX + s.FIG if f is None else s.SIN + s.TEX + s.FIG if raro else s.SIN + s.TEX + ('relleno',) if pic else s.SIN)
+        e = s._ef() or {}; f = s.lz.figura(); h = s.lz.herr; x = f._element.tag if f is not None else None
+        b.contexto(s.TEX + s.FIG + s.OBJ if f is None else s.SIN + s.TEX + s.FIG + (('girar',) if es_tabla(f) else ('girar', 'celdas')) if x == qn('p:graphicFrame') else s.SIN + s.TEX + s.FIG + ('celdas',) if x == qn('p:grpSp') else s.SIN + s.TEX + ('relleno', 'celdas') if x in (qn('p:pic'), qn('p:cxnSp')) else s.SIN + ('celdas',))
         b.texto('letra', e.get('f') or 'Letra'); b.texto('tam', '%g' % round(e.get('sz', 18), 1)); b.texto('zoom', '%d%%' % round(s.ampliar * 100) if s.ampliar else 'Ajustar')
         for k in 'biu': b.marcar(k, e.get(k))
         b.marcar('elegir', not h); b.marcar('texto', h == 'texto'); b.marcar('brocha', s.brocha); b.p['brocha'].set_sensitive(f is not None or bool(s.brocha))

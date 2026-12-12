@@ -1,6 +1,6 @@
 """Lo que cambia entre Linux y macOS. El resto del código no pregunta en qué sistema está."""
-import glob, locale, os, re, shutil, subprocess, sys
-from gi.repository import Gdk, Pango
+import glob, hashlib, locale, os, re, shutil, subprocess, sys, tempfile
+from gi.repository import Gdk, GLib, Pango
 
 MAC = sys.platform == 'darwin'
 MANDO = Gdk.ModifierType.META_MASK if MAC else Gdk.ModifierType.CONTROL_MASK      # ⌘ o Ctrl
@@ -44,6 +44,39 @@ def idioma():
         try: l = subprocess.run(['defaults', 'read', '-g', 'AppleLocale'], capture_output=True, text=True, timeout=5).stdout.strip().replace('-', '_')
         except (OSError, subprocess.TimeoutExpired): pass
     m = re.match(r'[a-z]{2}(_[A-Z]{2})?', l); return m.group() if m else 'es_MX'
+
+
+_letras = {'dir': None, 'mapa': None}
+
+
+def _coretext(ruta):
+    """Registra una letra solo para este proceso. El Pango de Mac no sabe agregar archivos."""
+    import ctypes, ctypes.util
+    cf, ct = ctypes.CDLL(ctypes.util.find_library('CoreFoundation')), ctypes.CDLL(ctypes.util.find_library('CoreText'))
+    cf.CFURLCreateFromFileSystemRepresentation.restype = ctypes.c_void_p; cf.CFURLCreateFromFileSystemRepresentation.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_long, ctypes.c_bool]
+    ct.CTFontManagerRegisterFontsForURL.restype = ctypes.c_bool; ct.CTFontManagerRegisterFontsForURL.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p]; cf.CFRelease.argtypes = [ctypes.c_void_p]
+    r = ruta.encode(); u = cf.CFURLCreateFromFileSystemRepresentation(None, r, len(r), False)
+    try: return ct.CTFontManagerRegisterFontsForURL(u, 1, None)      # 1: solo este proceso
+    finally: cf.CFRelease(u)
+
+
+def registrar_letras(letras):
+    """Deja usar las letras incrustadas de un documento. Devuelve el mapa de letras que debe usar su vista, o None si sirve el de siempre."""
+    from gi.repository import PangoCairo
+    if not letras: return _letras['mapa']
+    _letras['dir'] = _letras['dir'] or tempfile.mkdtemp(prefix='oficina-letras-'); nuevas = []
+    for datos in letras:
+        p = os.path.join(_letras['dir'], hashlib.sha1(datos).hexdigest() + '.ttf')
+        if os.path.exists(p): continue
+        with open(p, 'wb') as f: f.write(datos)
+        nuevas.append(p)
+    if MAC:
+        if any([_coretext(p) for p in nuevas]): _letras['mapa'] = PangoCairo.FontMap.new()      # el mapa viejo no ve las nuevas
+        return _letras['mapa']
+    for p in nuevas:
+        try: PangoCairo.FontMap.get_default().add_font_file(p)
+        except (AttributeError, GLib.Error): pass      # Pango < 1.56 o archivo que no es una letra
+    return None
 
 
 def abrir_vista_previa(f):

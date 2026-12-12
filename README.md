@@ -68,6 +68,7 @@ Diferencias con Linux:
 - Los atajos usan `⌘` en lugar de `Ctrl`.
 - Imprimir abre el documento en Vista Previa; desde ahí, `⌘P`.
 - Para exportar documentos y hojas a PDF hace falta [LibreOffice](https://www.libreoffice.org) en Aplicaciones.
+- Para ver Calibri, Cambria y otras letras comunes de Office con sus medidas, instala equivalentes libres: `brew install --cask font-carlito font-caladea font-open-sans font-lato`.
 
 ### Opcional en Linux
 
@@ -75,6 +76,7 @@ Diferencias con Linux:
 |---|---|
 | `hunspell-es` | Revisar la ortografía en español |
 | `fonts-liberation` | Ver Arial, Times New Roman y Courier New con sus medidas correctas |
+| `fonts-crosextra-carlito`, `fonts-crosextra-caladea` | Ver Calibri y Cambria con sus medidas correctas |
 | `libreoffice-writer`, `libreoffice-calc` | Exportar a PDF e imprimir documentos y hojas; abrir `.doc`, `.odt`, `.rtf`, `.xls`, `.ods` y `.csv` |
 
 Las presentaciones se exportan a PDF sin LibreOffice.
@@ -92,7 +94,12 @@ git pull && ./instalar.sh     # actualizar; cierra y vuelve a abrir la app
 
 ### Documentos
 
-- Estilos de título, letra, tamaño, color, resaltado, alineación, interlineado y sangrías.
+- Estilos de título, letra, tamaño, color, resaltado, tachado, superíndice, subíndice, alineación, interlineado, sangrías y fondo de párrafo.
+- Hojas separadas como en Word, con el membrete o la marca de agua del encabezado en cada una; usa las letras que el documento trae incrustadas y muestra el color de la página.
+- Encabezado y pie de página con número de página y total de hojas: doble clic en el margen de arriba o de abajo, o el botón de la barra.
+- Notas al pie numeradas al fondo de cada hoja; un clic en la llamada la cambia o la quita.
+- Tabla de contenido con los títulos 1 a 3 y su página; el mismo botón la pone al día y cada entrada lleva a su título.
+- Columnas (una, dos o tres) para imprimir y exportar.
 - Reglas en centímetros; las marcas de la regla horizontal mueven las sangrías del párrafo.
 - Listas con puntos, numeradas y de tareas con casillas.
 - Tablas, imágenes, enlaces y saltos de página.
@@ -113,6 +120,10 @@ git pull && ./instalar.sh     # actualizar; cierra y vuelve a abrir la app
 ### Presentaciones
 
 - Cuadros de texto, 12 formas, líneas, flechas e imágenes.
+- Tablas: se escribe en cada celda (`Tab` pasa a la siguiente) y se agregan o quitan filas y columnas.
+- Girar 90° o libremente con el tirador de arriba; agrupar, desagrupar, alinear y distribuir. Con `Mayús`+clic se eligen varias figuras.
+- Interlineado del texto: sencillo, 1.15, 1.5 y doble.
+- Duplicar diapositivas y numerarlas.
 - Diseños, fondos y seis temas: Claro, Noche, Lavanda, Menta, Durazno y Arena.
 - Transiciones: desvanecer, empujar, barrido y cubrir.
 - Modo presentar a pantalla completa.
@@ -150,10 +161,10 @@ En Mac, usa `⌘` en lugar de `Ctrl`.
 
 Guarda una copia antes de editar un archivo importante o con mucho formato.
 
-- **Documentos:** se ven como una sola hoja continua; los cortes de página aparecen al imprimir o exportar. Lo que la app no sabe editar (notas al pie, ecuaciones, cuadros de texto) se muestra como etiqueta gris y se conserva. La ortografía no revisa las tablas.
+- **Documentos:** los cortes de hoja son aproximados: un párrafo que no cabe pasa entero a la hoja siguiente y una tabla o imagen más alta que la hoja la alarga, así que pueden no caer donde los pone Word. Las columnas no se ven en pantalla, solo al imprimir, al exportar y en Word. Del encabezado y el pie se edita el texto; sus tablas, cuadros de texto y dibujos se muestran (las imágenes) o se conservan sin cambios. Lo que la app no sabe editar (ecuaciones, cuadros de texto) se muestra como etiqueta gris y se conserva. La ortografía no revisa las tablas.
 - **Hojas:** no se conservan formas, minigráficos, segmentaciones ni controles. La app avisa antes de guardar. No ejecuta macros.
 - **Presentaciones:** no se han verificado en PowerPoint. No reproduce animaciones, audio ni video. Las gráficas se ven como un recuadro. El PDF lleva cada diapositiva como imagen, así que su texto no se puede seleccionar.
-- **Letras:** Arial, Times New Roman y Courier New se muestran con las Liberation si no están instaladas. El archivo conserva el nombre original.
+- **Letras:** Arial, Times New Roman y Courier New se muestran con las Liberation, y Calibri y Cambria con Carlito y Caladea, si no están instaladas. El archivo conserva el nombre original. Word cambia el nombre de algunas letras incrustadas incompletas; esas no se reconocen.
 
 ## Dónde guarda sus datos
 
@@ -180,6 +191,8 @@ python3 oficina.py [archivo]
 | `oficina.py` | Ventana, pestañas, abrir, guardar, guardado automático y estilos |
 | `comun.py` | Clase base de las páginas, barra de herramientas, letras y colores de cada programa (`COLOR`) |
 | `texto.py` · `documento.py` | Documentos: interfaz · lectura y escritura |
+| `paginas.py` · `membrete.py` | Hojas separadas y su dibujo · imágenes del encabezado y su lugar en la hoja |
+| `encabezado.py` · `notas.py` · `indice.py` | Encabezado y pie con número de página · notas al pie · tabla de contenido |
 | `hoja.py` · `libro.py` | Hojas: interfaz · lectura y escritura |
 | `formulas.py` · `graficas.py` | Cálculo de fórmulas · gráficas |
 | `diapositivas.py` · `laminas.py` | Presentaciones: interfaz y dibujo · temas, transiciones, comentarios y diseños |

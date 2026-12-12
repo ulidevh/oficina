@@ -53,6 +53,12 @@ def elem(x, clase): return parse_xml(x or _vacios[clase])
 def val(e, n='w:val', d=None): return d if e is None else e.get(qn(n), d)
 
 
+def ancho(e):
+    """Ancho de una columna en twips; algunos programas lo escriben con decimales. Si no se entiende, 0."""
+    try: return int(float(val(e, 'w:w') or 0))
+    except ValueError: return 0
+
+
 def cambiar(x, clase, nombre, atributos=None, hijos=None):
     """Devuelve el pPr/rPr con el hijo w:nombre puesto (atributos) o quitado (None), en el orden del esquema."""
     e = elem(x, clase); orden = PPR if clase == 'p' else RPR
@@ -260,6 +266,37 @@ class Documento:
                 except (TypeError, ValueError): pass
         return r if r['w'] - r['left'] - r['right'] > 100 else {**r, 'w': r['left'] + r['right'] + 100}
 
+    def columnas(s):
+        """Cuántas columnas tiene la sección del cuerpo."""
+        try: return max(int(val(s.cuerpo.find(qn('w:sectPr') + '/' + qn('w:cols')), 'w:num', '1') or 1), 1)
+        except ValueError: return 1
+
+    def poner_columnas(s, n):
+        """Columnas iguales para la sección del cuerpo (en pantalla el texto sigue en una; al imprimir y en Word sí se ven)."""
+        x = s.cuerpo.find(qn('w:sectPr'))
+        if x is None: x = etree.SubElement(s.cuerpo, qn('w:sectPr'))
+        for c in x.findall(qn('w:cols')): x.remove(c)
+        c = etree.Element(qn('w:cols')); c.set(qn('w:space'), '708'); c.set(qn('w:num'), str(n))
+        despues = ('formProt', 'vAlign', 'noEndnote', 'titlePg', 'textDirection', 'bidi', 'rtlGutter', 'docGrid', 'printerSettings', 'sectPrChange')
+        i = next((i for i, h in enumerate(x) if etree.QName(h).localname in despues), len(x)); x.insert(i, c)
+
+    def color_pagina(s):
+        """Color de fondo de la página, o None."""
+        c = val(s.d.element.find(qn('w:background')), 'w:color'); return c if c and c != 'auto' else None
+
+    def letras(s):
+        """Letras incrustadas en el documento, ya sin ofuscar. Word ofusca los primeros 32 bytes con la clave al revés."""
+        try: t = s.parte.part_related_by(RT.FONT_TABLE)
+        except KeyError: return []
+        r = []
+        for e in etree.fromstring(t.blob).iter(qn('w:embedRegular'), qn('w:embedBold'), qn('w:embedItalic'), qn('w:embedBoldItalic')):
+            rid, k = e.get(qn('r:id')), bytes.fromhex(re.sub('[^0-9A-Fa-f]', '', e.get(qn('w:fontKey'), '')))[::-1]
+            if rid not in t.rels or len(k) != 16: continue
+            d = bytearray(t.rels[rid].target_part.blob)
+            for i in range(min(32, len(d))): d[i] ^= k[i % 16]
+            r.append(bytes(d))
+        return r
+
     def idioma(s):
         for e in s.parte.styles.element.iter(qn('w:lang')):
             if val(e): return val(e).replace('-', '_')
@@ -388,6 +425,7 @@ class Estilos:
                 for a, k in (('left', 'izq'), ('start', 'izq'), ('right', 'der'), ('end', 'der'), ('firstLine', 'pri'), ('hanging', 'pri')):
                     v = h.get(qn('w:' + a))
                     if v: d[k] = float(v) * (-1 if a == 'hanging' else 1)
+            elif n == 'shd': f = val(h, 'w:fill'); d['sombra'] = None if f in (None, 'auto') else f
             elif n == 'numPr':
                 i, l = h.find(qn('w:numId')), h.find(qn('w:ilvl'))
                 if i is not None: d['num'] = val(i)
