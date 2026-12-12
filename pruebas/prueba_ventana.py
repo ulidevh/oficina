@@ -84,7 +84,7 @@ def como_docs(v):
     pon(p, '* uno\ndos\n\n'); assert [bool(m) for m in p.marcas()[:4]] == [False, True, True, False], p.marcas(); pon(p, 'ver www.ejemplo.mx hoy\n'); l = p.enlace_en(lee(p)[0].__len__() + 1 + 4 + 4 + 5); assert l and l[2].url == 'https://www.ejemplo.mx', (lee(p), l)
     pon(p, '---\n'); assert any('w:pBdr' in x.ppr for x in p.lineas()); pon(p, 'Después '); n = len(lee(p))
     # imagen: elegir, tirar de la esquina, deshacer
-    p.insertar_imagen(f); espera(.6); i = p.imagen(); assert i and i[1].tam == (400, 200), i; x, y, w, h = p.lugar_imagen(i[0], i[2]); assert (w, h) == (400, 200)
+    p.insertar_imagen(f); espera(.6); i = p.imagen(); assert i and i[1].tam == (400, 200), (i, p._sel(), lee(p), p.ancho_util()); x, y, w, h = p.lugar_imagen(i[0], i[2]); assert (w, h) == (400, 200)
     class G:
         estado = Gdk.ModifierType(0)
         def set_state(s, e): s.e = e

@@ -452,7 +452,7 @@ class Edicion(ConImagenes):
         s.accion(f)
 
     def insertar_imagen(s, ruta):
-        try: o = s.doc.imagen(ruta, min(s.ancho_util(), 600)); s.que_quepa(o); s.insertar(o); GLib.idle_add(lambda: s._sel()[0] and s.elegir_imagen(s._sel()[0] - 1) and False)      # queda elegida, lista para cambiar su tamaño
+        try: o = s.doc.imagen(ruta, min(s.ancho_util(), 600)); s.que_quepa(o); s.insertar(o); s.elegir_imagen(s._sel()[0] - 1)      # queda elegida, lista para cambiar su tamaño
         except Exception: s.avisar('Esa imagen no se puede usar (prueba con PNG o JPG)')
 
     def insertar_salto(s): s.insertar(s.doc.salto(), True)
