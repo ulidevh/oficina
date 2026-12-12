@@ -1082,6 +1082,8 @@ class Hoja(Pagina):
                ('Insertar fila', lambda: s.filas('f', 1)), ('Insertar columna', lambda: s.filas('c', 1)), ('Quitar filas', lambda: s.filas('f', -1)), ('Quitar columnas', lambda: s.filas('c', -1))], None, lambda f: f(), c), 'oficina-puntos-symbolic').set_always_show_arrow(False)
         B('plegar', 'oficina-plegar-symbolic', 'Ocultar la barra (F10)', lambda: s.activate_action('win.formato', None))
         b.adaptar('u', 'girar', 'ajustar', 'tabla', 'unir', 'vert', 'strike', 'menosd', 'masd', 'imprimir', 'buscar', 'nota', 'enlace', 'letra', 'borde', 'brocha', 'zoom', 'num', 'menos', 'mast', 'por', 'peso', 'valores', 'fijar', 'ordenar', 'rellenar', 'filtro', 'grafica', 'sigma')
+        b.add_css_class('barra-hoja')
+        b.c.set_halign(Gtk.Align.START)
 
     def estado(s, b):
         x = s._celda(); f = x.font if x is not None else None; b.texto('zoom', '%d%%' % round(s.escala * 100)); b.texto('letra', (f.name if f else None) or 'Arial'); b.texto('tam', '%g' % ((f.sz if f else 11) or 11)); al = x.alignment if x is not None else None

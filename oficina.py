@@ -50,6 +50,8 @@ scrolledwindow.marco-flotante { background: none; }
 .flotante menubutton arrow, .en-tarjeta menubutton arrow { -gtk-icon-source: -gtk-icontheme('oficina-flecha-symbolic'); -gtk-icon-size: 18px; min-width: 14px; margin: 0 -3px; }
 .flotante separator { margin: 5px 4px; }
 scrolledwindow.pildora { margin: 2px 10px 6px 10px; border-radius: 22px; background: mix(@window_bg_color, var(--accent-bg-color), .15); }
+scrolledwindow.pildora.barra-hoja { background: transparent; }
+.barra-hoja .en-tarjeta { border-radius: 22px; background: mix(@window_bg_color, var(--accent-bg-color), .15); }
 .en-tarjeta { padding: 4px 12px; }
 .en-tarjeta button { min-height: 30px; min-width: 22px; padding: 2px 5px; font-weight: normal; }
 .en-tarjeta menubutton > button { padding: 2px 4px; }

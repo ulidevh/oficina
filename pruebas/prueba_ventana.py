@@ -175,6 +175,7 @@ def herramientas(v):
     import openpyxl
     from PIL import Image
     v.set_default_size(1500, 760); v.nuevo('xlsx'); yield; p = v.pag; r = p.r
+    assert p.barra_f.has_css_class('barra-hoja') and p.barra_f.c.get_halign() == Gtk.Align.START
     for i, f in enumerate([['Mes', 'Ingresos', 'Gastos'], ['Enero', '$52,000', '$31,500'], ['Febrero', '$48,500', '$35,200'], ['Marzo', '$61,000', '$33,900'], ['Abril', '$58,300', '$40,100'], ['Mayo', '$66,700', '$38,400']], 1):
         for j, t in enumerate(f, 1): p.escribir((i, j), t)
     p.borde('todos'); p.deshacer(); r.ir(7, 2); p.funcion('SUMA'); assert r.ed.get_text() == '=SUMA(B2:B6)', r.ed.get_text(); r.terminar(); assert p.l.valor(p.h, 7, 2)[0] == 286500; r.ir(2, 3); r.ir(6, 3, True); p.funcion('PROMEDIO'); assert p.h['C7'].value == '=AVERAGE(C2:C6)'; p.deshacer(); p.deshacer()
