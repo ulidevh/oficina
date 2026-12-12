@@ -22,6 +22,7 @@ Hecho con Python, GTK 4 y libadwaita.
 - [Dónde guarda sus datos](#dónde-guarda-sus-datos)
 - [Desarrollo](#desarrollo)
 - [Créditos](#créditos)
+- [Licencia](#licencia)
 
 ## Instalar
 
@@ -199,3 +200,7 @@ GDK_BACKEND=broadway BROADWAY_DISPLAY=:7 python3 pruebas/prueba_ventana.py /tmp/
 
 - [python-docx](https://github.com/python-openxml/python-docx), [openpyxl](https://openpyxl.readthedocs.io) y [python-pptx](https://github.com/scanny/python-pptx) para leer y escribir los archivos.
 - Íconos: [Material Symbols](https://fonts.google.com/icons) de Google, con licencia Apache 2.0 (`iconos/LICENCIA-MATERIAL.txt`).
+
+## Licencia
+
+[MIT](LICENSE). Los íconos de Material Symbols conservan su licencia Apache 2.0.
