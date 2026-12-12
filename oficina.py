@@ -3,6 +3,7 @@
 import json, os, shutil, subprocess, sys, tempfile, threading, time, traceback
 AQUI = os.path.dirname(os.path.realpath(__file__)); sys.path[:0] = [AQUI, os.path.join(AQUI, 'lib')]
 from comun import *
+import sistema
 from gi.repository import Gio, GLib, Pango
 
 ID = 'io.github.ulidevh.Oficina'
@@ -85,7 +86,7 @@ def corta(r): return r.replace(GLib.get_home_dir(), '~', 1) if r.startswith(GLib
 class Ventana(Adw.ApplicationWindow):
     def __init__(s, app):
         super().__init__(application=app, default_width=1180, default_height=780, title='Oficina'); s.app = app; s.set_size_request(360, 300)
-        s.abrir_b = Adw.SplitButton(label='Abrir', tooltip_text='Abrir un archivo (Ctrl+O)', action_name='win.abrir', dropdown_tooltip='Recientes')
+        s.abrir_b = Adw.SplitButton(label='Abrir', tooltip_text=atajo('Abrir un archivo (Ctrl+O)'), action_name='win.abrir', dropdown_tooltip='Recientes')
         s.rec = Gtk.Popover(); s.rec.connect('show', lambda *_: s._recientes()); s.abrir_b.set_popover(s.rec)
         nuevo = Gio.Menu()
         for t, a in (('Documento', 'docx'), ('Hoja de cálculo', 'xlsx'), ('Presentación', 'pptx')): nuevo.append(t, "win.nuevo('%s')" % a)
@@ -186,10 +187,11 @@ class Ventana(Adw.ApplicationWindow):
 
     def _lo(s, entrada, formato, al):
         """Convierte con LibreOffice en segundo plano; al(ruta_resultado o None)."""
-        if not shutil.which('soffice'): return s.avisar('Para esto hace falta LibreOffice')
+        lo = sistema.soffice()
+        if not lo: return s.avisar('Para esto hace falta LibreOffice')
         tmp = tempfile.mkdtemp(prefix='oficina-')
         def f():
-            try: subprocess.run(['soffice', '-env:UserInstallation=file://' + tmp + '/perfil', '--headless', '--convert-to', formato, '--outdir', tmp, entrada], capture_output=True, timeout=180)
+            try: subprocess.run([lo, '-env:UserInstallation=file://' + tmp + '/perfil', '--headless', '--convert-to', formato, '--outdir', tmp, entrada], capture_output=True, timeout=180)
             except (subprocess.TimeoutExpired, OSError): pass
             r = os.path.join(tmp, os.path.splitext(os.path.basename(entrada))[0] + '.' + formato)
             def fin():
@@ -245,8 +247,8 @@ class Ventana(Adw.ApplicationWindow):
     def autoguardar(s, p):
         """Guarda sin preguntar. Si hay algo que decidir, avisa una vez y espera a que se guarde a mano."""
         def alto(t): p.pausa = True; s.avisar('Guardado automático en pausa en «%s»: %s' % (s._nombre(p), t))
-        if s._sello(p.ruta) != p.sello: return alto('el archivo cambió o se movió. Guárdalo con Ctrl+S')
-        if p.riesgos() and not p.avisado: return alto('tiene contenido que se perdería. Revísalo con Ctrl+S')
+        if s._sello(p.ruta) != p.sello: return alto('el archivo cambió o se movió. Guárdalo con ' + atajo('Ctrl+S'))
+        if p.riesgos() and not p.avisado: return alto('tiene contenido que se perdería. Revísalo con ' + atajo('Ctrl+S'))
         t = time.monotonic()
         try: p.guardar(p.ruta)
         except Exception as e: traceback.print_exc(); return alto(getattr(e, 'strerror', None) or 'no se pudo guardar')
@@ -306,6 +308,10 @@ class Ventana(Adw.ApplicationWindow):
         def fin(r):
             if not r: return s.avisar('No se pudo preparar la impresión')
             fd, f = tempfile.mkstemp(prefix='oficina-', suffix='.pdf'); os.close(fd); shutil.copyfile(r, f)      # el diálogo lo lee después
+            if MAC:
+                if sistema.abrir_vista_previa(f): s.avisar('Imprime desde Vista Previa con ⌘P')
+                else: s.avisar('No se pudo abrir Vista Previa')
+                GLib.timeout_add_seconds(3600, lambda: (os.path.exists(f) and os.unlink(f)) and False); return
             def listo(d, res):
                 try: d.print_file_finish(res)
                 except GLib.Error as e:
@@ -367,9 +373,9 @@ class Ventana(Adw.ApplicationWindow):
 
     def atajos(s):
         g = Gtk.Grid(column_spacing=24, row_spacing=8, margin_top=18, margin_bottom=24, margin_start=24, margin_end=24)
-        for i, (a, t) in enumerate((('Ctrl+O', 'Abrir'), ('Ctrl+S', 'Guardar'), ('Ctrl+Shift+S', 'Guardar como'), ('Ctrl+T', 'Pestaña nueva del mismo tipo'), ('Ctrl+N', 'Ventana nueva'), ('Ctrl+W', 'Cerrar pestaña'), ('Ctrl+Z · Ctrl+Shift+Z', 'Deshacer · Rehacer'), ('Ctrl+F', 'Buscar'), ('Ctrl+P', 'Imprimir'), ('F10', 'Mostrar u ocultar la barra de formato'),
+        for i, (a, t) in enumerate((('Ctrl+O', 'Abrir'), ('Ctrl+S', 'Guardar'), ('Ctrl+Shift+S', 'Guardar como'), ('Ctrl+T', 'Pestaña nueva del mismo tipo'), ('Ctrl+N', 'Ventana nueva'), ('Ctrl+W · Ctrl+Q', 'Cerrar pestaña · Salir'), ('Ctrl+Z · Ctrl+Shift+Z', 'Deshacer · Rehacer'), ('Ctrl+F', 'Buscar'), ('Ctrl+P', 'Imprimir'), ('F10', 'Mostrar u ocultar la barra de formato'),
                 ('Ctrl+B · I · U', 'Negrita · Cursiva · Subrayado'), ('Ctrl+Alt+0 a 3', 'Texto normal o título 1 a 3'), ('Ctrl+] · Ctrl+[', 'Letra más grande · más chica'), ('Ctrl++ · Ctrl+−', 'Acercar · Alejar'), ('F2 · Ctrl+D', 'Hoja: editar celda · rellenar hacia abajo'), ('F5', 'Presentar'))):
-            l = Gtk.Label(label=a, xalign=0); l.add_css_class('dim-label'); g.attach(l, 0, i, 1, 1); g.attach(Gtk.Label(label=t, xalign=0), 1, i, 1, 1)
+            l = Gtk.Label(label=atajo(a), xalign=0); l.add_css_class('dim-label'); g.attach(l, 0, i, 1, 1); g.attach(Gtk.Label(label=t, xalign=0), 1, i, 1, 1)
         v = Adw.ToolbarView(content=g); v.add_top_bar(Adw.HeaderBar()); Adw.Dialog(title='Atajos de teclado', child=v).present(s)
 
     def acerca(s): Adw.AboutDialog(application_name='Oficina', application_icon=ID, version='0.1', comments='Documentos, hojas y presentaciones, sin distracciones.').present(s)
@@ -382,7 +388,13 @@ class App(Adw.Application):
     def do_startup(s):
         Adw.Application.do_startup(s); p = Gtk.CssProvider(); p.load_from_string(CSS); Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), p, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION); q = Gtk.CssProvider(); q.load_from_string(colores()); Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), q, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1); s.get_style_manager().connect('notify::dark', lambda *_: q.load_from_string(colores())); Gtk.Window.set_default_icon_name(ID); Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).add_search_path(os.path.join(AQUI, 'iconos'))
         for a, k in {'abrir': '<Ctrl>o', 'guardar': '<Ctrl>s', 'guardar-como': '<Ctrl><Shift>s', 'nueva-pestana': '<Ctrl>t', 'ventana': '<Ctrl>n', 'cerrar': '<Ctrl>w', 'deshacer': '<Ctrl>z', 'rehacer': ['<Ctrl><Shift>z', '<Ctrl>y'], 'buscar': '<Ctrl>f', 'imprimir': '<Ctrl>p', 'formato': 'F10', 'presentar': 'F5', 'acercar': ['<Ctrl>plus', '<Ctrl>equal', '<Ctrl>KP_Add'],
-                     'alejar': ['<Ctrl>minus', '<Ctrl>KP_Subtract'], 'zoom0': '<Ctrl>0', 'f-b': '<Ctrl>b', 'f-i': '<Ctrl>i', 'f-u': '<Ctrl>u', 'f-mas': '<Ctrl>bracketright', 'f-menos': '<Ctrl>bracketleft', **{'f-estilo%d' % i: '<Ctrl><Alt>%d' % i for i in range(4)}}.items(): s.set_accels_for_action('win.' + a, k if isinstance(k, list) else [k])
+                     'alejar': ['<Ctrl>minus', '<Ctrl>KP_Subtract'], 'zoom0': '<Ctrl>0', 'f-b': '<Ctrl>b', 'f-i': '<Ctrl>i', 'f-u': '<Ctrl>u', 'f-mas': '<Ctrl>bracketright', 'f-menos': '<Ctrl>bracketleft', **{'f-estilo%d' % i: '<Ctrl><Alt>%d' % i for i in range(4)}}.items(): s.set_accels_for_action('win.' + a, [sistema.tecla(x) for x in (k if isinstance(k, list) else [k])])
+        s.set_accels_for_action('app.quit', [sistema.tecla('<Ctrl>q')])
+        for n, f in (('quit', s.salir), ('about', lambda: isinstance(s.get_active_window(), Ventana) and s.get_active_window().acerca())): x = Gio.SimpleAction.new(n, None); x.connect('activate', lambda *_, f=f: f()); s.add_action(x)
+
+    def salir(s):
+        """Cierra las ventanas; las que tengan cambios preguntan y se quedan."""
+        for w in s.get_windows(): w.close()
 
     def ventana(s): w = Ventana(s); w.present(); return w
     def do_activate(s): s.ventana()

@@ -2,6 +2,7 @@
 # Instala "Oficina" para tu usuario (sin sudo). Para quitarla: ./instalar.sh --quitar
 set -eu
 cd "$(dirname "$0")"
+[ "$(uname)" != Darwin ] || exec ./instalar-mac.sh "$@"
 D=${XDG_DATA_HOME:-$HOME/.local/share}
 ID=io.github.ulidevh.Oficina
 APP="$D/oficina/app"
@@ -22,7 +23,7 @@ fi
 mkdir -p "$APP" "$D/applications" "$D/icons/hicolor/scalable/apps"
 rm -rf "$APP/lib" "$APP/iconos"
 cp -r lib iconos "$APP/"
-install -m644 comun.py documento.py texto.py formulas.py libro.py hoja.py graficas.py regla.py ortografia.py diapositivas.py laminas.py "$APP/"
+install -m644 *.py "$APP/"
 install -m755 oficina.py "$APP/"
 install -m644 icono.svg "$D/icons/hicolor/scalable/apps/$ID.svg"
 cat > "$D/applications/$ID.desktop" <<EOF

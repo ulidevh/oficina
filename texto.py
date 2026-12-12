@@ -402,7 +402,7 @@ class Texto(Pagina):
 
     def _ayuda(s, w, x, y, tec, t):
         ok, i = s.v.get_iter_at_location(*s.v.window_to_buffer_coords(Gtk.TextWindowType.WIDGET, x, y)); K, L = (s.tag_de(i, 'K'), s.tag_de(i, 'L')) if ok else (None, None)
-        m = s.doc.nota(K.obj) if K and K.obj.tipo == 'comentario' else L.clave.url + '\nCtrl+clic para abrir' if L and L.clave.url else ''
+        m = s.doc.nota(K.obj) if K and K.obj.tipo == 'comentario' else L.clave.url + atajo('\nCtrl+clic para abrir') if L and L.clave.url else ''
         if m: t.set_text(m)
         return bool(m)
 
@@ -636,7 +636,7 @@ class Texto(Pagina):
         s._cada_parrafo(f)
 
     def _tecla(s, c, k, cod, m):
-        if k in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab) and s.v.has_focus() and not m & Gdk.ModifierType.CONTROL_MASK:
+        if k in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab) and s.v.has_focus() and not m & MANDO:
             it = s.b.get_iter_at_offset(s._sel()[0]); P = s.tag_de(it, 'P')
             if P and s._tipo_lista(P.efectivo) and (it.starts_line() or s.b.get_has_selection()): s._nivel(-1 if k == Gdk.KEY_ISO_Left_Tab else 1); return True
         if k in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and m & Gdk.ModifierType.SHIFT_MASK and s.v.has_focus():
@@ -696,7 +696,7 @@ class Texto(Pagina):
         if li.get_line() < len(s.marcas()) and s.marcas()[li.get_line()] in ('☐', '☑', '☒') and 0 < s.v.get_iter_location(li).x - bx < 30 * s.escala and s.palomear(li.get_line()): return
         ok, it = s.v.get_iter_at_location(bx, by); K = s.tag_de(it, 'K') if ok else None
         if K and K.obj.tipo == 'comentario' and not s.solo: s.b.place_cursor(it); return s.comentar(K.obj)
-        if not g.get_current_event_state() & Gdk.ModifierType.CONTROL_MASK: return
+        if not g.get_current_event_state() & MANDO: return
         ok, it = s.v.get_iter_at_location(*s.v.window_to_buffer_coords(Gtk.TextWindowType.WIDGET, int(x), int(y))); L = s.tag_de(it, 'L') if ok else None
         if L and L.clave.url.split(':')[0].lower() in ('http', 'https', 'mailto'): Gtk.UriLauncher(uri=L.clave.url).launch(s.get_root(), None, None)
 

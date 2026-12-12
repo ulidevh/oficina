@@ -3,6 +3,7 @@ import os, shutil, tempfile
 import gi
 gi.require_version('Gtk', '4.0'); gi.require_version('Adw', '1')
 from gi.repository import Adw, Gdk, GLib, GObject, Graphene, Gsk, Gtk, Pango
+from sistema import MAC, MANDO, atajo
 
 COLORES = [('Automático', None), ('Gris', '5E5C64'), ('Rojo', 'C01C28'), ('Naranja', 'C64600'), ('Verde', '26A269'), ('Azul', '1A5FB4'), ('Morado', '813D9C')]
 FONDOS = [('Sin color', None), ('Gris', 'DEDDDA'), ('Rojo', 'F9D4D6'), ('Amarillo', 'F9F06B'), ('Verde', 'C6F0D3'), ('Azul', 'CFE3FB'), ('Morado', 'E6D5EE')]
@@ -83,7 +84,7 @@ def caja(*hijos, vertical=False, esp=6, **k):
 
 
 def boton(icono=None, ayuda='', al=None, texto=None, palanca=False, clases=('flat',)):
-    b = (Gtk.ToggleButton if palanca else Gtk.Button)(tooltip_text=ayuda or None)
+    b = (Gtk.ToggleButton if palanca else Gtk.Button)(tooltip_text=atajo(ayuda) or None)
     if texto is not None: b.set_child(Gtk.Label(label=texto, use_markup=True))
     else: b.set_icon_name(icono)
     for c in clases: b.add_css_class(c)

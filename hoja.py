@@ -50,6 +50,7 @@ class Rejilla(Gtk.Widget, Gtk.Scrollable):
         s.connect('notify::hadjustment', s._ajustes); s.connect('notify::vadjustment', s._ajustes)
         k = Gtk.EventControllerKey(); s.im = Gtk.IMMulticontext(); k.set_im_context(s.im); s.im.set_client_widget(s)
         s.im.connect('commit', lambda i, t: s.editar(t)); k.connect('key-pressed', s._tecla); s.add_controller(k)
+        if MAC: s._menu_edicion()
         g = Gtk.GestureDrag(button=1); g.connect('drag-begin', s._baja); g.connect('drag-update', s._mueve); g.connect('drag-end', s._sube); s.add_controller(g)
         g = Gtk.GestureClick(button=1); g.connect('pressed', s._doble); s.add_controller(g)
         g = Gtk.GestureClick(button=3); g.connect('pressed', s._menu); s.add_controller(g)
@@ -228,7 +229,7 @@ class Rejilla(Gtk.Widget, Gtk.Scrollable):
             if m: t.set_text(m)
             return bool(m)
         if x < s.mf or y < s.mc or tec: return False
-        f, c = s.celda_en(x, y); q = s.h._cells.get((f, c)); m = [] if q is None or isinstance(q, MergedCell) else [z for z in (q._comment.text if q._comment else '', (q._hyperlink.target or '') + '\nCtrl+clic para abrir' if q._hyperlink and q._hyperlink.target else '') if z]
+        f, c = s.celda_en(x, y); q = s.h._cells.get((f, c)); m = [] if q is None or isinstance(q, MergedCell) else [z for z in (q._comment.text if q._comment else '', (q._hyperlink.target or '') + atajo('\nCtrl+clic para abrir') if q._hyperlink and q._hyperlink.target else '') if z]
         if not m: return False
         a = Gdk.Rectangle(); a.x, a.y, a.width, a.height = map(int, s.rect(f, c)); t.set_tip_area(a); t.set_text('\n\n'.join(m)); return True
 
@@ -333,12 +334,19 @@ class Rejilla(Gtk.Widget, Gtk.Scrollable):
             g, k = g + df, k + dc
         return (max(f if df == 0 else 1 if df < 0 else max(mf, f), 1), max(c if dc == 0 else 1 if dc < 0 else max(mc, c), 1))
 
+    def _menu_edicion(s):
+        """En Mac, el menú Edición de arriba busca estas acciones en lo que tiene el foco."""
+        for g, l in (('clipboard', (('cut', lambda: s.pag.cortar()), ('copy', lambda: s.pag.copiar()), ('paste', lambda: s.pag.pegar()))), ('selection', (('select-all', s.todo),)), ('text', (('undo', lambda: s.pag.deshacer()), ('redo', lambda: s.pag.rehacer())))):
+            q = Gio.SimpleActionGroup()
+            for n, f in l: a = Gio.SimpleAction.new(n, None); a.connect('activate', lambda *_, f=f: f()); q.add_action(a)
+            s.insert_action_group(g, q)
+
     def _tecla(s, ctl, k, cod, m):
-        C, S = bool(m & Gdk.ModifierType.CONTROL_MASK), bool(m & Gdk.ModifierType.SHIFT_MASK); n = Gdk.keyval_name(k) or ''; n = n.replace('KP_', '')
+        C, S = bool(m & MANDO), bool(m & Gdk.ModifierType.SHIFT_MASK); n = Gdk.keyval_name(k) or ''; n = n.replace('KP_', '')
         if m & Gdk.ModifierType.ALT_MASK: return False
         if n == 'Escape' and (s.graf or s.brocha): s.graf = s.brocha = None; s.queue_draw(); s.pag.sincronizar(); return True
         if s.graf and n in ('Delete', 'BackSpace'): s.pag.quitar_grafica(); return True
-        if s.graf and not n.startswith(('Control', 'Shift', 'Alt', 'Super')) and not C: s.graf = None
+        if s.graf and not n.startswith(('Control', 'Shift', 'Alt', 'Super', 'Meta')) and not C: s.graf = None
         d = {'Up': (-1, 0), 'Down': (1, 0), 'Left': (0, -1), 'Right': (0, 1)}.get(n); f, c = s.cabo if S and hasattr(s, 'cabo') else s.act
         pg = max(int((s.get_height() - s.mc - s.hf) / s.F.base) - 1, 1)
         if d:
@@ -431,7 +439,7 @@ class Rejilla(Gtk.Widget, Gtk.Scrollable):
         if not s.terminar(): return
         g_, esq = s.graf_en(x, y); s.graf = g_; s.queue_draw()
         if g_: s.grab_focus(); s.arrastre = ('graf', None, s.caja_de(g_), esq); return
-        if b is None and x > s.mf and y > s.mc and g.get_current_event_state() & Gdk.ModifierType.CONTROL_MASK:
+        if b is None and x > s.mf and y > s.mc and g.get_current_event_state() & MANDO:
             q = s.h._cells.get((f, c)); q = q._hyperlink.target if q is not None and not isinstance(q, MergedCell) and q._hyperlink else None
             if q and q.split(':')[0].lower() in ('http', 'https', 'mailto'): s.arrastre = None; Gtk.UriLauncher(uri=q).launch(s.get_root(), None, None); return
         s.grab_focus(); ft = s.l.rango_filtro(s.h)

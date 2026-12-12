@@ -1,13 +1,17 @@
 """Revisión ortográfica con Enchant (la misma que usa el editor de Debian), por ctypes."""
-import ctypes as C, locale, os, re
+import ctypes as C, re
+import sistema
 PALABRA = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*")
 
 
 class Corrector:
     def __init__(s, *idiomas):
         s.e, s.ds, s.cache = None, [], {}
-        try: e = C.CDLL('libenchant-2.so.2')
-        except OSError: return
+        e = None
+        for n in sistema.enchant():
+            try: e = C.CDLL(n); break
+            except OSError: pass
+        if not e: return
         P, T, N = C.c_void_p, C.c_char_p, C.c_ssize_t
         for n, r, a in (('broker_init', P, []), ('broker_request_dict', P, [P, T]), ('dict_check', C.c_int, [P, T, N]), ('dict_suggest', C.POINTER(P), [P, T, N, C.POINTER(C.c_size_t)]), ('dict_free_string_list', None, [P, C.POINTER(P)]), ('dict_add', None, [P, T, N]), ('dict_add_to_session', None, [P, T, N])):
             f = getattr(e, 'enchant_' + n); f.restype, f.argtypes = r, a
@@ -35,4 +39,4 @@ class Corrector:
         if s.ds: (s.e.enchant_dict_add if siempre else s.e.enchant_dict_add_to_session)(s.ds[0], b, len(b))
 
 
-def del_equipo(): return (locale.getlocale()[0] or os.environ.get('LANG', 'es_MX')).split('.')[0]
+def del_equipo(): return sistema.idioma()

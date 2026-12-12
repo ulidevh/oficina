@@ -392,7 +392,7 @@ class Lienzo(Gtk.Widget):
         return k, *r
 
     def _rueda(s, c, dx, dy):
-        if c.get_current_event_state() & Gdk.ModifierType.CONTROL_MASK: s.pag.zoom(-1 if dy > 0 else 1); return True
+        if c.get_current_event_state() & MANDO: s.pag.zoom(-1 if dy > 0 else 1); return True
         if not s.pag.ampliar: return False
         u = 1 if c.get_unit() == Gdk.ScrollUnit.SURFACE else 50; s.pan[0] += dx * u; s.pan[1] += dy * u; s.queue_allocate(); s.queue_draw(); return True
 
@@ -523,7 +523,7 @@ class Lienzo(Gtk.Widget):
         s.arr, s.guia = None, None; s.queue_draw()
 
     def _tecla(s, c, k, cod, m):
-        n = (Gdk.keyval_name(k) or '').replace('KP_', ''); f = s.figura(); C = m & Gdk.ModifierType.CONTROL_MASK
+        n = (Gdk.keyval_name(k) or '').replace('KP_', ''); f = s.figura(); C = m & MANDO
         if n in ('Delete', 'BackSpace') and f: s.pag.quitar_figura(); return True
         if n == 'Escape' and (s.herr or s.pag.brocha): s.pag.brocha = None; s.usar(None); return True
         if n == 'Escape': s.sel = None; s.queue_draw(); return True

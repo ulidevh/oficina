@@ -1,6 +1,6 @@
 # Oficina
 
-Editor minimalista de **Word** (`.docx`), **Excel** (`.xlsx`) y **PowerPoint** (`.pptx`) para GNOME. Abre y guarda los archivos de Office directamente, sin convertirlos a otro formato.
+Editor minimalista de **Word** (`.docx`), **Excel** (`.xlsx`) y **PowerPoint** (`.pptx`) para Linux y macOS. Abre y guarda los archivos de Office directamente, sin convertirlos a otro formato.
 
 Hecho con Python, GTK 4 y libadwaita.
 
@@ -25,6 +25,8 @@ Hecho con Python, GTK 4 y libadwaita.
 
 ## Instalar
 
+### Linux
+
 Probado en **Debian 13** con GNOME (GTK 4.18, libadwaita 1.7, Python 3.13).
 
 1. Instala lo que necesita del sistema:
@@ -45,7 +47,28 @@ Probado en **Debian 13** con GNOME (GTK 4.18, libadwaita 1.7, Python 3.13).
 
 Después búscala como **Oficina** en las aplicaciones.
 
-### Opcional
+### macOS
+
+> **Experimental:** todavía no se ha probado en un Mac real. Si algo falla, abre un *issue*.
+
+Necesita un Mac con **Apple Silicon** (M1 o posterior) y [Homebrew](https://brew.sh). En Mac con Intel, Homebrew ya no ofrece estos paquetes compilados.
+
+```sh
+brew install gtk4 libadwaita pygobject3 adwaita-icon-theme librsvg enchant
+git clone https://github.com/ulidevh/oficina.git
+cd oficina
+./instalar.sh
+```
+
+Queda en `~/Applications/Oficina.app`. Usa las librerías de Homebrew, así que la app no se puede copiar a otro Mac; si deja de abrir después de un `brew upgrade`, ejecuta `./instalar.sh` otra vez.
+
+Diferencias con Linux:
+
+- Los atajos usan `⌘` en lugar de `Ctrl`.
+- Imprimir abre el documento en Vista Previa; desde ahí, `⌘P`.
+- Para exportar documentos y hojas a PDF hace falta [LibreOffice](https://www.libreoffice.org) en Aplicaciones.
+
+### Opcional en Linux
 
 | Paquete | Para qué |
 |---|---|
@@ -102,10 +125,12 @@ Al guardar, la app escribe primero en un archivo temporal y lo cambia de lugar a
 
 ## Atajos de teclado
 
+En Mac, usa `⌘` en lugar de `Ctrl`.
+
 | Atajo | Acción |
 |---|---|
 | `Ctrl+O` · `Ctrl+S` · `Ctrl+Shift+S` | Abrir · Guardar · Guardar como |
-| `Ctrl+T` · `Ctrl+N` · `Ctrl+W` | Pestaña nueva · Ventana nueva · Cerrar pestaña |
+| `Ctrl+T` · `Ctrl+N` · `Ctrl+W` · `Ctrl+Q` | Pestaña nueva · Ventana nueva · Cerrar pestaña · Salir |
 | `Ctrl+Z` · `Ctrl+Shift+Z` | Deshacer · Rehacer |
 | `Ctrl+F` · `Ctrl+P` | Buscar · Imprimir |
 | `Ctrl+B` · `Ctrl+I` · `Ctrl+U` | Negrita · Cursiva · Subrayado |
@@ -130,7 +155,7 @@ Guarda una copia antes de editar un archivo importante o con mucho formato.
 
 | Ruta | Contenido |
 |---|---|
-| `~/.local/share/oficina/app` | La app |
+| `~/.local/share/oficina/app` | La app (en Mac, `~/Applications/Oficina.app`) |
 | `~/.local/share/oficina/ajustes.json` | Barra visible y guardado automático |
 | `~/.local/share/oficina/recientes.json` | Archivos recientes |
 
@@ -152,13 +177,14 @@ python3 oficina.py [archivo]
 | `hoja.py` · `libro.py` | Hojas: interfaz · lectura y escritura |
 | `formulas.py` · `graficas.py` | Cálculo de fórmulas · gráficas |
 | `diapositivas.py` · `laminas.py` | Presentaciones: interfaz y dibujo · temas, transiciones, comentarios y diseños |
+| `sistema.py` | Lo que cambia entre Linux y macOS |
 | `regla.py` · `ortografia.py` | Reglas en centímetros · revisión ortográfica |
 | `herramientas/` | Regenerar los íconos y las capturas de este README |
 
 ### Pruebas
 
 ```sh
-python3 -m unittest discover -s pruebas -p 'prueba_[dfl]*.py'    # lectura, escritura y fórmulas
+python3 -m unittest discover -s pruebas -p 'prueba_[dfls]*.py'    # lectura, escritura y fórmulas
 python3 pruebas/prueba_ventana.py /tmp/capturas                  # usa la app completa y guarda capturas
 ```
 
