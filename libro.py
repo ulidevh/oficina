@@ -1,7 +1,7 @@
 """Modelo de hoja de cálculo sobre openpyxl: estados para deshacer, filas/columnas, estilos. Sin GTK."""
 import copy, csv, datetime as dt, io, re, warnings, zipfile
 import openpyxl
-from openpyxl.cell.cell import MergedCell
+from openpyxl.cell.cell import ERROR_CODES, ILLEGAL_CHARACTERS_RE, MergedCell
 from openpyxl.formula.translate import Translator
 from openpyxl.styles.colors import COLOR_INDEX
 from openpyxl.utils import get_column_letter as letra, column_index_from_string as num_col
@@ -10,7 +10,7 @@ from openpyxl.worksheet.filters import AutoFilter, FilterColumn, Filters
 from lxml import etree
 import formulas as F
 
-MAXF, MAXC = 1048576, 16384
+MAXF, MAXC = F.MAXF, F.MAXC
 _escribe_celda = _writer.write_cell
 
 
@@ -133,7 +133,8 @@ class Libro:
         try: a = s.m.arbol(f)
         except F.NoSoportada: return None
         while True:
-            if a[0] == 'f' and a[1] in ('TODAY', 'DATE', 'EDATE', 'EOMONTH'): return 'dd/mm/yyyy'
+            if a[0] == 'f' and a[1] in ('TODAY', 'DATE', 'EDATE', 'EOMONTH', 'WORKDAY'): return 'dd/mm/yyyy'
+            if a[0] == 'f' and a[1] == 'TIME': return 'hh:mm:ss'
             if a[0] == 'f' and a[1] == 'NOW': return 'dd/mm/yyyy hh:mm'
             if a[0] == 'f' and a[1] in ('SUM', 'AVERAGE', 'MIN', 'MAX', 'ROUND', 'SUMIF', 'SUMIFS') and a[2]: a = a[2][-1 if a[1] == 'SUMIF' else 0]
             elif a[0] == 'o' and a[1] in '+-*': 
@@ -194,11 +195,16 @@ class Libro:
     def mover(s, h, eje, en, n):
         """Inserta (n>0) o borra (n<0) filas 'f' o columnas 'c', ajustando fórmulas, anchos y celdas unidas."""
         s._permitido(h)
-        forms = {(w, k): x._value for w in s.w.worksheets for k, x in w._cells.items() if x.data_type == 'f'}
-        uniones = [str(r) for r in h.merged_cells.ranges]; filtro = h.auto_filter.ref
-        i = 0 if eje == 'f' else 1; dentro = lambda v: n < 0 and en <= v < en - n
+        i = 0 if eje == 'f' else 1
+        lim = MAXF if eje == 'f' else MAXC
         dims = h.row_dimensions if eje == 'f' else h.column_dimensions
         dv = {(k if eje == 'f' else num_col(k)): d for k, d in dims.items()}
+        if n > 0 and (en + n - 1 > lim or any(k[i] >= en and k[i] > lim - n for k in h._cells)
+                      or any(k >= en and k > lim - n for k in dv)):
+            raise NoSePuede('La inserción rebasa el límite de la hoja')
+        forms = {(w, k): x._value for w in s.w.worksheets for k, x in w._cells.items() if x.data_type == 'f'}
+        uniones = [str(r) for r in h.merged_cells.ranges]; filtro = h.auto_filter.ref
+        dentro = lambda v: n < 0 and en <= v < en - n
         perdidas = {k: s.estado(h, *k) for k in list(h._cells) if dentro(k[i])}; dperd = {k: d for k, d in dv.items() if dentro(k)}
         s._mover(h, eje, en, n, uniones, dv)
         def atras():
@@ -341,7 +347,12 @@ class Libro:
         for f in range(r[0], r[2] + 1): w.writerow([s.texto(h, f, c) for c in range(r[1], r[3] + 1)])
         return b.getvalue()
 
-    def copiar(s, h, r): return [[s.estado(h, f, c) for c in range(r[1], r[3] + 1)] for f in range(r[0], r[2] + 1)]
+    def copiar(s, h, r):
+        """Copia solo estados existentes, sin los comentarios ni enlaces del libro de origen."""
+        a, b, _, _ = r
+        return {(f - a, c - b): (*estado[:3], None, None)
+                for f, c in s.m.posiciones(h.title, r, solo_presentes=True)
+                if (estado := s.estado(h, f, c)) is not None}
 
     def trasladar(s, h, e, origen, destino):
         """Pone un estado copiado en otra celda, ajustando referencias relativas."""
@@ -352,6 +363,54 @@ class Libro:
         elif e is not None and e[1] == 'f': e = None
         if e is not None: e = (*e[:3], None, None)
         s.restaurar(h, destino, e)
+
+    def rellenar_borde(s, h, r, vertical):
+        """Copia la primera fila o columna sobre el resto de la selección."""
+        a, b, c, d = r
+        if (a == c if vertical else b == d):
+            return False
+        if s.ocultas(h, a, c):
+            raise NoSePuede('Hay filas escondidas por el filtro en medio; muéstralas primero')
+        if any(a <= u.max_row and c >= u.min_row and b <= u.max_col and d >= u.min_col for u in h.merged_cells.ranges):
+            raise NoSePuede('Hay celdas unidas en la selección; sepáralas antes de rellenar')
+        if any(a <= f <= c and b <= k <= d and x.data_type == 'f' and not isinstance(x.value, str)
+               for (f, k), x in h._cells.items()):
+            raise NoSePuede('Hay fórmulas de matriz en la selección; elige otras celdas')
+        destinos = [(f, k) for f in range(a + int(vertical), c + 1) for k in range(b + int(not vertical), d + 1)]
+
+        def aplicar():
+            for f, k in destinos:
+                origen = (a, k) if vertical else (f, b)
+                s.trasladar(h, s.estado(h, *origen), origen, (f, k))
+
+        s.cambio(h, destinos, aplicar)
+        return True
+
+    def convertir_en_valores(s, h, r):
+        """Fija los resultados de las fórmulas seleccionadas y conserva su formato."""
+        a, b, c, d = r
+        ocultas = s.ocultas(h, a, c)
+        resultados = {}
+        for (f, k), celda in h._cells.items():
+            if celda.data_type != 'f' or not (a <= f <= c and b <= k <= d) or f in ocultas:
+                continue
+            valor, error, calculada = s.valor(h, f, k)
+            if not calculada or (error and valor not in ERROR_CODES):
+                raise NoSePuede('No se puede fijar el resultado de %s' % celda.coordinate)
+            if isinstance(valor, str) and (len(valor) > 32767 or ILLEGAL_CHARACTERS_RE.search(valor)):
+                raise NoSePuede('El resultado de %s no se puede guardar como texto' % celda.coordinate)
+            resultados[f, k] = valor, error
+
+        def aplicar():
+            for k, (valor, error) in resultados.items():
+                celda = h._cells[k]
+                celda.value = valor
+                if isinstance(valor, str):
+                    celda.data_type = 'e' if error else 's'
+
+        if resultados:
+            s.cambio(h, resultados, aplicar)
+        return len(resultados)
 
     def rellenar(s, h, o, d):
         """Extiende el rango `o` sobre `d` (que lo contiene): series de números y fechas, o copia."""

@@ -7,8 +7,24 @@ import sistema
 from gi.repository import Gio, GLib, Pango
 
 ID = 'io.github.ulidevh.Oficina'
+VERSION = '0.1'
+PROYECTO = 'https://github.com/ulidevh/oficina'
 DATOS = os.path.join(GLib.get_user_data_dir(), 'oficina')
 OTROS = {'.doc': 'docx', '.odt': 'docx', '.rtf': 'docx', '.xls': 'xlsx', '.ods': 'xlsx', '.csv': 'xlsx'}
+MODO_INTERFAZ = {
+    'sistema': ('Del sistema', Adw.ColorScheme.DEFAULT),
+    'claro': ('Claro', Adw.ColorScheme.FORCE_LIGHT),
+    'oscuro': ('Oscuro', Adw.ColorScheme.FORCE_DARK),
+}
+ACENTOS = {
+    'original': ('Predeterminado', None),
+    'azul': ('Azul', ('3874BE', '154D93', '99C1F1')),
+    'verde': ('Verde', ('2A7F64', '0B6247', '88D9BB')),
+    'violeta': ('Violeta', ('7A63B8', '594298', 'CEBCFF')),
+    'terracota': ('Terracota', ('B05839', '943C20', 'FFB199')),
+    'rosa': ('Rosa', ('AF5282', '902D60', 'F6A9CD')),
+    'grafito': ('Grafito', ('70727A', '454750', 'C5C7D0')),
+}
 
 CSS = '''
 .documento, .documento text { background: transparent; }
@@ -74,9 +90,15 @@ scrolledwindow.pildora { margin: 2px 10px 6px 10px; border-radius: 22px; backgro
 '''
 
 
-def colores():
+def colores(paleta, modo_oscuro):
     """Cada programa con su color: barra, selección, botones y encabezado de la ventana."""
-    return ''.join('.color-%s { --accent-bg-color: #%s; --accent-fg-color: #ffffff; --accent-color: #%s; }\nwindow.color-%s headerbar, window.color-%s tabbar .box { background: mix(@window_bg_color, #%s, .06); }\n' % (e[1:], f, o if oscuro() else c, e[1:], e[1:], f) for e, (f, c, o) in COLOR.items())
+    reglas = []
+    for ext, (fuerte, claro, oscuro_) in paleta.items():
+        clase = 'color-' + ext[1:]
+        texto = oscuro_ if modo_oscuro else claro
+        reglas.append(f'.{clase} {{ --accent-bg-color: #{fuerte}; --accent-fg-color: #ffffff; --accent-color: #{texto}; }}')
+        reglas.append(f'window.{clase} headerbar, window.{clase} tabbar .box {{ background: mix(@window_bg_color, #{fuerte}, .06); }}')
+    return '\n'.join(reglas)
 
 
 def crear(ext, ruta=None):
@@ -102,8 +124,9 @@ class Ventana(Adw.ApplicationWindow):
         m = Gio.Menu(); a, b, c, d = (Gio.Menu() for _ in range(4))
         a.append('Guardar', 'win.guardar'); a.append('Guardar como…', 'win.guardar-como'); a.append('Guardado automático…', 'win.autoguardado'); a.append('Exportar a PDF…', 'win.pdf'); a.append('Imprimir…', 'win.imprimir')
         b.append('Buscar…', 'win.buscar'); b.append('Presentar', 'win.presentar'); b.append('Acercar', 'win.acercar'); b.append('Alejar', 'win.alejar')
+        c.append('Configuración…', 'win.configuracion')
         d.append('Atajos de teclado', 'win.atajos'); d.append('Acerca de Oficina', 'win.acerca')
-        for x in (a, b, d): m.append_section(None, x)
+        for x in (a, b, c, d): m.append_section(None, x)
         barra = Adw.HeaderBar(title_widget=s.titulo); barra.pack_start(s.abrir_b)
         barra.pack_start(Gtk.MenuButton(icon_name='oficina-nuevo-symbolic', tooltip_text='Nuevo', menu_model=nuevo))
         barra.pack_end(Gtk.MenuButton(icon_name='oficina-menu-symbolic', tooltip_text='Menú principal', menu_model=m, primary=True)); barra.pack_end(s.fb)
@@ -123,7 +146,7 @@ class Ventana(Adw.ApplicationWindow):
         tb = Adw.ToolbarView(top_bar_style=Adw.ToolbarStyle.FLAT); tb.add_top_bar(barra); tb.add_top_bar(Adw.TabBar(view=s.tabs)); tb.add_top_bar(s.barra_b)
         s.avisos = Adw.ToastOverlay(child=s.pila); tb.set_content(s.avisos); s.set_content(tb)
         for n, f in {'abrir': s.abrir, 'guardar': s.guardar, 'guardar-como': s.guardar_como, 'autoguardado': s.tiempo_guardado, 'pdf': s.pdf, 'imprimir': s.imprimir, 'buscar': s.abrir_busqueda, 'deshacer': lambda: s.pag and s.pag.deshacer(), 'rehacer': lambda: s.pag and s.pag.rehacer(), 'cerrar': s.cerrar_pestana,
-                     'acercar': lambda: s.pag and s.pag.zoom(1), 'alejar': lambda: s.pag and s.pag.zoom(-1), 'zoom0': lambda: s.pag and s.pag.zoom(0), 'presentar': s.presentar, 'atajos': s.atajos, 'acerca': s.acerca, 'formato': lambda: s.pag and s.fb.set_active(not s.fb.get_active()),
+                     'acercar': lambda: s.pag and s.pag.zoom(1), 'alejar': lambda: s.pag and s.pag.zoom(-1), 'zoom0': lambda: s.pag and s.pag.zoom(0), 'presentar': s.presentar, 'atajos': s.atajos, 'acerca': s.acerca, 'configuracion': s.configuracion, 'formato': lambda: s.pag and s.fb.set_active(not s.fb.get_active()),
                      'ventana': lambda: s.app.ventana().present(), 'nueva-pestana': lambda: s.nuevo((s.pag.ext if s.pag else '.docx')[1:]), **{'f-' + k: (lambda k=k: s.pag and s.pag.tecla(k)) for k in ('b', 'i', 'u', 'mas', 'menos', 'estilo0', 'estilo1', 'estilo2', 'estilo3')}}.items():
             x = Gio.SimpleAction.new(n, None); x.connect('activate', lambda *_, f=f: f()); s.add_action(x)
         x = Gio.SimpleAction.new('nuevo', GLib.VariantType('s')); x.connect('activate', lambda a, v: s.nuevo(v.get_string())); s.add_action(x)
@@ -421,7 +444,62 @@ class Ventana(Adw.ApplicationWindow):
             l = Gtk.Label(label=atajo(a), xalign=0); l.add_css_class('dim-label'); g.attach(l, 0, i, 1, 1); g.attach(Gtk.Label(label=t, xalign=0), 1, i, 1, 1)
         v = Adw.ToolbarView(content=g); v.add_top_bar(Adw.HeaderBar()); Adw.Dialog(title='Atajos de teclado', child=v).present(s)
 
-    def acerca(s): Adw.AboutDialog(application_name='Oficina', application_icon=ID, version='0.1', comments='Documentos, hojas y presentaciones, sin distracciones.').present(s)
+    def configuracion(s):
+        modo, acentos = s.app.apariencia()
+        modos = tuple(MODO_INTERFAZ)
+        temas = Adw.PreferencesGroup(title='Apariencia')
+        tema = Adw.ComboRow(title='Tema', model=Gtk.StringList.new([MODO_INTERFAZ[k][0] for k in modos]))
+        tema.set_selected(modos.index(modo))
+
+        def cambiar_tema(fila, _):
+            i = fila.get_selected()
+            if i < len(modos) and not s.app.poner_modo_interfaz(modos[i]):
+                fila.set_selected(modos.index(s.app.apariencia()[0]))
+                s.avisar('No se pudo guardar el tema')
+
+        tema.connect('notify::selected', cambiar_tema)
+        temas.add(tema)
+
+        opciones = tuple(ACENTOS)
+        modelo = Gtk.StringList.new([ACENTOS[k][0] for k in opciones])
+        grupo = Adw.PreferencesGroup(title='Colores de los editores', description='Cambian la interfaz, incluida la selección y la barra de herramientas.')
+        for ext, titulo in (('.docx', 'Documentos'), ('.xlsx', 'Hojas de cálculo'), ('.pptx', 'Presentaciones')):
+            fila = Adw.ComboRow(title=titulo, model=modelo)
+            raya = Raya()
+            raya.set_valign(Gtk.Align.CENTER)
+            raya.set_size_request(18, 10)
+            raya.poner(COLOR[ext][0])
+            fila.add_prefix(raya)
+            fila.set_selected(opciones.index(acentos[ext]))
+
+            def cambiar(fila, _, ext=ext, raya=raya):
+                i = fila.get_selected()
+                if i < len(opciones) and not s.app.poner_acento(ext, opciones[i]):
+                    fila.set_selected(opciones.index(s.app.apariencia()[1][ext]))
+                    s.avisar('No se pudo guardar el color')
+                raya.poner(COLOR[ext][0])
+
+            fila.connect('notify::selected', cambiar)
+            grupo.add(fila)
+
+        pagina = Adw.PreferencesPage(title='Apariencia')
+        pagina.add(temas)
+        pagina.add(grupo)
+        dialogo = Adw.PreferencesDialog(title='Configuración', content_width=460, content_height=380)
+        dialogo.add(pagina)
+        dialogo.present(s)
+        return dialogo
+
+    def acerca(s):
+        dialogo = Adw.AboutDialog(
+            application_name='Oficina', application_icon=ID, version=VERSION,
+            developer_name='ulidevh', developers=['ulidevh https://github.com/ulidevh'],
+            comments='Editor de documentos (.docx), hojas de cálculo (.xlsx) y presentaciones (.pptx) para Linux y macOS.',
+            website=PROYECTO, issue_url=PROYECTO + '/issues',
+            copyright='© 2026 ulidevh', license_type=Gtk.License.MIT_X11,
+        )
+        dialogo.present(s)
+        return dialogo
 
 
 class App(Adw.Application):
@@ -429,11 +507,24 @@ class App(Adw.Application):
         super().__init__(application_id=ID, flags=flags); s.archivo_rec = os.path.join(DATOS, 'recientes.json')
 
     def do_startup(s):
-        Adw.Application.do_startup(s); sistema.igualar_puntos(Gtk.Settings.get_default()); p = Gtk.CssProvider(); p.load_from_string(CSS); Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), p, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION); q = Gtk.CssProvider(); q.load_from_string(colores()); Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), q, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1); s.get_style_manager().connect('notify::dark', lambda *_: q.load_from_string(colores())); Gtk.Window.set_default_icon_name(ID); Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).add_search_path(os.path.join(AQUI, 'iconos'))
+        Adw.Application.do_startup(s)
+        sistema.igualar_puntos(Gtk.Settings.get_default())
+        pantalla = Gdk.Display.get_default()
+        p = Gtk.CssProvider(); p.load_from_string(CSS)
+        Gtk.StyleContext.add_provider_for_display(pantalla, p, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        s.css_acentos = Gtk.CssProvider()
+        estilo = s.get_style_manager()
+        estilo.set_color_scheme(MODO_INTERFAZ[s.apariencia()[0]][1])
+        s._actualizar_acentos()
+        Gtk.StyleContext.add_provider_for_display(pantalla, s.css_acentos, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+        estilo.connect('notify::dark', lambda *_: s._actualizar_acentos())
+        Gtk.Window.set_default_icon_name(ID)
+        Gtk.IconTheme.get_for_display(pantalla).add_search_path(os.path.join(AQUI, 'iconos'))
         for a, k in {'abrir': '<Ctrl>o', 'guardar': '<Ctrl>s', 'guardar-como': '<Ctrl><Shift>s', 'nueva-pestana': '<Ctrl>t', 'ventana': '<Ctrl>n', 'cerrar': '<Ctrl>w', 'deshacer': '<Ctrl>z', 'rehacer': ['<Ctrl><Shift>z', '<Ctrl>y'], 'buscar': '<Ctrl>f', 'imprimir': '<Ctrl>p', 'formato': 'F10', 'presentar': 'F5', 'acercar': ['<Ctrl>plus', '<Ctrl>equal', '<Ctrl>KP_Add'],
                      'alejar': ['<Ctrl>minus', '<Ctrl>KP_Subtract'], 'zoom0': '<Ctrl>0', 'f-b': '<Ctrl>b', 'f-i': '<Ctrl>i', 'f-u': '<Ctrl>u', 'f-mas': '<Ctrl>bracketright', 'f-menos': '<Ctrl>bracketleft', **{'f-estilo%d' % i: '<Ctrl><Alt>%d' % i for i in range(4)}}.items(): s.set_accels_for_action('win.' + a, [sistema.tecla(x) for x in (k if isinstance(k, list) else [k])])
         for a, k in ATAJOS_DOC.items(): s.set_accels_for_action('doc.' + a, [sistema.tecla(x) for x in (k if isinstance(k, list) else [k])])
         s.set_accels_for_action('app.quit', [sistema.tecla('<Ctrl>q')])
+        s.set_accels_for_action('win.configuracion', [sistema.tecla('<Ctrl>comma')])
         for n, f in (('quit', s.salir), ('about', lambda: isinstance(s.get_active_window(), Ventana) and s.get_active_window().acerca())): x = Gio.SimpleAction.new(n, None); x.connect('activate', lambda *_, f=f: f()); s.add_action(x)
 
     def salir(s):
@@ -445,6 +536,42 @@ class App(Adw.Application):
     def do_open(s, fs, n, h):
         w = s.get_active_window(); w = w if isinstance(w, Ventana) else s.ventana(); w.present()
         for f in fs: w.abrir_ruta(f.get_path())
+
+    def apariencia(s):
+        ajustes = s.ajustes()
+        modo = ajustes.get('modo_interfaz')
+        if not isinstance(modo, str) or modo not in MODO_INTERFAZ:
+            modo = 'sistema'
+        guardados = ajustes.get('acentos')
+        guardados = guardados if isinstance(guardados, dict) else {}
+        acentos = {ext: tono if isinstance(tono := guardados.get(ext), str) and tono in ACENTOS else 'original'
+                   for ext in COLORES_ORIGINALES}
+        return modo, acentos
+
+    def poner_modo_interfaz(s, modo):
+        if s.apariencia()[0] != modo and s.ajustes(modo_interfaz=modo).get('modo_interfaz') != modo:
+            return False
+        s.get_style_manager().set_color_scheme(MODO_INTERFAZ[modo][1])
+        return True
+
+    def poner_acento(s, ext, tono):
+        _, acentos = s.apariencia()
+        if acentos[ext] == tono:
+            return True
+        acentos[ext] = tono
+        if s.ajustes(acentos=acentos).get('acentos') != acentos:
+            return False
+        s._actualizar_acentos()
+        return True
+
+    def _actualizar_acentos(s):
+        _, acentos = s.apariencia()
+        COLOR.update({ext: ACENTOS[tono][1] or COLORES_ORIGINALES[ext] for ext, tono in acentos.items()})
+        s.css_acentos.load_from_string(colores(COLOR, s.get_style_manager().get_dark()))
+        for ventana in s.get_windows():
+            if isinstance(ventana, Ventana):
+                for pestana in ventana.paginas():
+                    pestana.get_child().repintar_acento()
 
     # ----- guardado automático -----
     ultimo = 0
@@ -482,12 +609,26 @@ class App(Adw.Application):
 
     def ajustes(s, **k):
         f = os.path.join(DATOS, 'ajustes.json')
-        try: d = json.load(open(f))
-        except (OSError, ValueError): d = {}
+        try:
+            with open(f, encoding='utf-8') as archivo:
+                d = json.load(archivo)
+        except (OSError, ValueError):
+            d = {}
+        if not isinstance(d, dict):
+            d = {}
         if k:
-            d.update(k); os.makedirs(DATOS, exist_ok=True)
-            try: json.dump(d, open(f, 'w'))
-            except OSError: pass
+            nuevos = {**d, **k}
+            def escribir(ruta):
+                with open(ruta, 'w', encoding='utf-8') as archivo:
+                    json.dump(nuevos, archivo)
+
+            try:
+                os.makedirs(DATOS, exist_ok=True)
+                guardar_atomico(f, escribir)
+            except OSError:
+                pass
+            else:
+                return nuevos
         return d
 
     def recientes(s):

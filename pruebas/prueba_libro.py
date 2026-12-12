@@ -29,6 +29,73 @@ class P(unittest.TestCase):
         s.p(1, 5, '=D1*2'); s.l.rellenar(s.h, (1, 5, 1, 5), (1, 5, 3, 5)); s.assertEqual(s.h['E3'].value, '=D3*2')
         s.p(1, 6, '31/01/2026'); s.l.rellenar(s.h, (1, 6, 1, 6), (1, 6, 1, 7)); s.assertEqual(s.h['G1'].value, dt.datetime(2026, 2, 1))
 
+    def test_insertar_sin_desbordar_la_hoja(s):
+        s.p(L.MAXF, 2, 'Última fila')
+        s.p(1, L.MAXC, 'Última columna')
+        antes = s.foto()
+        for eje in ('f', 'c'):
+            with s.assertRaisesRegex(L.NoSePuede, 'rebasa el límite'):
+                s.l.mover(s.h, eje, 2, 1)
+            s.assertEqual(s.foto(), antes)
+
+    def test_copia_dispersa(s):
+        s.p(150000, 2, '20'); celda = s.h['B150000']; celda.comment = openpyxl.comments.Comment('Nota', 'Oficina')
+        celda.number_format = '0.00'
+        copia = s.l.copiar(s.h, (5, 2, 150000, 3))
+        s.assertEqual(set(copia), {(149995, 0)})
+        s.assertEqual(copia[149995, 0], (20, 'n', celda._style, None, None))
+        s.assertIsNot(copia[149995, 0][2], celda._style)
+
+    def test_rellenar_borde(s):
+        s.p(1, 4, '=$A1+B$2'); s.p(1, 5, 'anterior'); s.p(2, 4, '=D1'); s.p(3, 4, 'texto')
+        s.h['D1'].number_format = '0.00'
+        s.l.rellenar_borde(s.h, (1, 4, 2, 6), False)
+        s.assertEqual([s.h[k].value for k in ('E1', 'F1', 'E2', 'F2')], ['=$A1+C$2', '=$A1+D$2', '=E1', '=F1'])
+        s.assertEqual(s.h['E1'].number_format, '0.00')
+        s.l.deshacer()
+        s.assertEqual(s.h['E1'].value, 'anterior')
+        s.assertNotIn((1, 6), s.h._cells)
+        s.l.deshacer(True)
+        s.assertEqual(s.h['F2'].value, '=F1')
+        s.l.rellenar_borde(s.h, (2, 4, 3, 5), True)
+        s.assertEqual([s.h['D3'].value, s.h['E3'].value], ['=D2', '=E2'])
+        s.h.merge_cells('E7:F7')
+        with s.assertRaises(L.NoSePuede):
+            s.l.rellenar_borde(s.h, (7, 4, 7, 6), False)
+
+    def test_convertir_en_valores(s):
+        for i, t in enumerate(('=B4', '=D1+50', '="=texto"', '="#N/A"', '=NOD()', '=OFFSET(B1,0,0)'), 1):
+            s.p(i, 4, t)
+        antes = s.foto()
+        with s.assertRaisesRegex(L.NoSePuede, 'D6'):
+            s.l.convertir_en_valores(s.h, (1, 4, 6, 4))
+        s.assertEqual(s.foto(), antes)
+        s.assertEqual(s.l.convertir_en_valores(s.h, (1, 4, 5, 4)), 5)
+        s.assertEqual([s.h[f'D{i}'].value for i in range(1, 6)], [5350.5, 5400.5, '=texto', '#N/A', '#N/A'])
+        s.assertEqual([s.h[f'D{i}'].data_type for i in range(1, 6)], ['n', 'n', 's', 's', 'e'])
+        s.assertEqual(s.h['D1'].number_format, s.h['B4'].number_format)
+        s.l.deshacer()
+        s.assertEqual(s.foto(), antes)
+        s.l.deshacer(True)
+        s.assertEqual(s.h['D2'].value, 5400.5)
+
+    def test_guardar_funciones_nuevas(s):
+        s.p(2, 4, '=MAX.SI.CONJUNTO(B2:B3;A2:A3;"Luz")')
+        s.p(3, 4, '=DIA.LAB(FECHA(2024;1;5);1)')
+        s.p(4, 4, '=NSHORA(13;30;0)')
+        s.p(5, 4, '=TEXTOANTES("abc-def";"-")')
+        with tempfile.TemporaryDirectory() as carpeta:
+            ruta = os.path.join(carpeta, 'nuevo.xlsx')
+            s.l.guardar(ruta)
+            l = L.Libro(ruta)
+            h = l.w.active
+            s.assertEqual(h['D2'].value, '=_xlfn.MAXIFS(B2:B3,A2:A3,"Luz")')
+            s.assertEqual(l.editable(h, 5, 4), '=TEXTOANTES("abc-def","-")')
+            s.assertEqual(l.texto(h, 3, 4), '08/01/2024')
+            s.assertEqual(l.texto(h, 4, 4), '13:30:00')
+            v = openpyxl.load_workbook(ruta, data_only=True).active
+            s.assertEqual([v[f'D{i}'].value for i in range(2, 6)], [350.5, dt.datetime(2024, 1, 8), dt.time(13, 30), 'abc'])
+
     def test_ordenar(s):
         s.l.ordenar(s.h, (2, 1, 3, 2), 1, False); s.assertEqual([s.h['A2'].value, s.h['B2'].value], ['Luz', 350.5])
         with s.assertRaises(L.NoSePuede): s.l.ordenar(s.h, (2, 1, 4, 2), 2, False)

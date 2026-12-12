@@ -116,9 +116,12 @@ git pull && ./instalar.sh     # actualizar; cierra y vuelve a abrir la app
 
 ### Hojas de cálculo
 
-- 96 funciones, en español o en inglés: `=SUMA(A1:A9)` y `=SUM(A1:A9)` dan lo mismo. Incluye `SI`, `BUSCARV`, `BUSCARX`, `SUMAR.SI.CONJUNTO`, `INDICE`, `COINCIDIR`, fechas, texto y finanzas.
+- 135 funciones en español o en inglés. El menú «Funciones» permite buscarlas por cualquiera de los dos nombres. Incluye `BUSCARX`, `MIN.SI.CONJUNTO`, `MAX.SI.CONJUNTO`, `PERCENTIL.INC`, `TEXTOANTES`, `TEXTODESPUES`, `DIAS.LAB` y `DIA.LAB`.
+- Al escribir una fórmula en una celda o en la barra de fórmulas, aparece una ayuda con los argumentos y lo que hace la función.
 - Gráficas de barras, líneas y pastel.
 - Filtros, orden, formato de tabla, unir celdas, fijar filas y columnas, varias hojas.
+- La barra ofrece accesos a rellenar celdas, ordenar filas, fijar filas y columnas y convertir fórmulas en valores. En ventanas estrechas siguen disponibles desde «Más».
+- «Insertar» añade filas arriba o abajo, columnas a la izquierda o derecha, y hojas nuevas. «Editar» agrupa cortar, copiar, pegar y borrar contenido.
 - Formatos de moneda, porcentaje, fecha y decimales; bordes, relleno y texto girado.
 
 ### Presentaciones
@@ -182,10 +185,12 @@ Guarda una copia antes de editar un archivo importante o con mucho formato.
 | Ruta | Contenido |
 |---|---|
 | `~/.local/share/oficina/app` | La app (en Mac, `~/Applications/Oficina.app`) |
-| `~/.local/share/oficina/ajustes.json` | Barra visible y guardado automático |
+| `~/.local/share/oficina/ajustes.json` | Barra visible, guardado automático y apariencia |
 | `~/.local/share/oficina/recientes.json` | Archivos recientes |
 
 La app no se conecta a internet ni envía datos. Solo abre el navegador si haces clic en un enlace.
+
+Desde el menú principal, «Configuración…» permite elegir el modo claro, oscuro o del sistema y un color de acento distinto para cada editor. La aplicación recuerda estas preferencias al volver a abrirla.
 
 ## Desarrollo
 
