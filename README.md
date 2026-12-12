@@ -117,6 +117,10 @@ git pull && ./instalar.sh     # actualizar; cierra y vuelve a abrir la app
 ### Presentaciones
 
 - Cuadros de texto, 12 formas, líneas, flechas e imágenes.
+- Tablas: se escribe en cada celda (`Tab` pasa a la siguiente) y se agregan o quitan filas y columnas.
+- Girar 90° o libremente con el tirador de arriba; agrupar, desagrupar, alinear y distribuir. Con `Mayús`+clic se eligen varias figuras.
+- Interlineado del texto: sencillo, 1.15, 1.5 y doble.
+- Duplicar diapositivas y numerarlas.
 - Diseños, fondos y seis temas: Claro, Noche, Lavanda, Menta, Durazno y Arena.
 - Transiciones: desvanecer, empujar, barrido y cubrir.
 - Modo presentar a pantalla completa.

@@ -155,6 +155,35 @@ def laminas(v):
     p.modificado = False; v.set_default_size(920, 720); yield
 
 
+def objetos(v):
+    """Presentación: interlineado, girar, agrupar, alinear, tablas, duplicar y numerar."""
+    import pptx, zipfile, laminas as L
+    from pptx.oxml.ns import qn
+    class Mayus:
+        def get_current_event_state(s): return Gdk.ModifierType.SHIFT_MASK
+    v.set_default_size(1500, 760); v.nuevo('pptx'); yield; p = v.pag; l = p.lz; t = p.dia.shapes[1]; l.sel = t.shape_id; l.escribir('Uno\nDos\nTres'); l.terminar()
+    p.interlineado(1.5); assert {x.get('val') for x in t._element.iter(qn('a:spcPct'))} == {'150000'} and p._interlineado() == 1.5; p.deshacer(); l.sel = p.dia.shapes[1].shape_id; assert p._interlineado() == 1.0; p.rehacer(); l.sel = p.dia.shapes[1].shape_id; assert p._interlineado() == 1.5; yield; yield; captura(v, '8j-interlineado')
+    p.agregar(6); yield
+    for i, k in enumerate(('rect', 'ellipse', 'star5')): p.crear_figura(('forma', k), (80 + i * 260, 120 + i * 50), (200 + i * 260, 220 + i * 50))
+    k, ox, oy = l.geo(); fs = list(p.dia.shapes); en = lambda f: (lambda c: (ox + (c[0] + c[2] / 2) * k, oy + (c[1] + c[3] / 2) * k))(p.pin.caja(f)); l.sel = fs[0].shape_id
+    for f in fs[1:]: l._baja(Mayus(), *en(f)); l._sube(None, 0, 0)
+    assert len(l.elegidas()) == 3; p.alinear_figuras('t'); assert len({f.top for f in fs}) == 1; p.alinear_figuras('h'); a = sorted(L.limites(f) for f in fs); assert abs(a[1][0] - a[0][2] - (a[2][0] - a[1][2])) < 2, a
+    x0 = [f.left for f in fs]; l._baja(None, *en(fs[0])); l._mueve(None, 60, 30); l._sube(None, 60, 30); d = [f.left - x for f, x in zip(fs, x0)]; assert max(d) - min(d) <= 1 and d[0] and len(l.elegidas()) == 3
+    p.agrupar(); g = l.figura(); assert g._element.tag == qn('p:grpSp') and len(g.shapes) == 3 and len(p.dia.shapes) == 1; p.girar(90); assert l.figura().rotation == 90; yield; yield; captura(v, '8k-grupo-girado')
+    p.desagrupar(); assert len(l.elegidas()) == 3 and {f.rotation for f in l.elegidas()} == {90}; p.deshacer(); p.deshacer(); p.deshacer(); assert len(p.dia.shapes) == 3 and p.dia.shapes[0].rotation == 0
+    f = p.dia.shapes[1]; l.sel = f.shape_id; c = p.pin.caja(f); a = l.asas(c); assert len(a) == 9; l._baja(None, *a[8]); l._mueve(None, 90, 60); l._sube(None, 90, 60); r = p.dia.shapes[1].rotation; assert 10 < r < 170, r; p.girar(-90); assert p.dia.shapes[1].rotation == (r - 90) % 360
+    p.insertar_tabla(2, 3); f = l.figura(); xs, ys = p.pin.rejilla(f); l._baja(None, ox + (xs[1] + 5) * k, oy + (ys[1] + 5) * k); l._sube(None, 0, 0); assert l.celda == (1, 1); l.escribir('Ñandú'); l.otra_celda(1); l.ed.get_buffer().set_text('Siguiente con texto largo'); yield; yield; captura(v, '8l-tabla')
+    l.terminar(); assert [c.text for c in f.table.rows[1].cells] == ['', 'Ñandú', 'Siguiente con texto largo'] and f.table.rows[1].height > f.table.rows[0].height
+    p.cambiar_tabla('f', 1); p.cambiar_tabla('c', -1); assert (len(f.table.rows), len(f.table.columns), l.celda) == (3, 2, (2, 1)); p.deshacer(); f = l.figura() or p.dia.shapes[-1]; assert len(f.table.columns) == 3; p.rehacer()
+    n = len(p.p.slides); p.duplicar(); assert len(p.p.slides) == n + 1 and p.i == n and len(p.dia.shapes) == len(p.p.slides[n - 1].shapes); p.deshacer(); assert len(p.p.slides) == n; p.rehacer(); assert len(p.p.slides) == n + 1; p.numerar(); assert all(L.numeros(d) for d in p.p.slides); p.deshacer(); assert not L.hay_numeros(p.p); p.rehacer()
+    p.agregar(); assert L.numeros(p.dia); p.deshacer(); p.ir(2); yield; yield; captura(v, '8m-numeros'); z = p.presentar(); yield; yield; captura(z, '8n-presentar-numeros'); z.close(); yield
+    f = os.path.join(tmp, 'o.pptx'); v._escribir(p, f); d = pptx.Presentation(f); x = d.slides[2].shapes
+    assert len(d.slides) == 3 and x[1]._element.find('.//' + qn('a:xfrm')).get('rot') and x[3].table.cell(1, 1).text == 'Ñandú' and [s.text_frame.text for s in x if s.is_placeholder] == ['3'] and d.slides[0].shapes[1]._element.find('.//' + qn('a:spcPct')).get('val') == '150000'
+    open(os.path.join(salida, 'o.pptx'), 'wb').write(open(f, 'rb').read()); g = os.path.join(tmp, 'o2.pptx'); q = O.crear('.pptx', f); q.guardar(g); a, b = zipfile.ZipFile(f), zipfile.ZipFile(g)
+    assert [n for n in a.namelist() if n.startswith('ppt/') and a.read(n) != b.read(n)] == [], 'abrir y guardar cambió la presentación'
+    p.modificado = False; v.tabs.close_page(v.tabs.get_selected_page()); v.set_default_size(920, 720); yield
+
+
 def herramientas(v):
     import openpyxl
     from PIL import Image
@@ -197,7 +226,7 @@ def P_ancla(*a):
 
 def pasos(v):
     yield; captura(v, '0-inicio')
-    partes = [teclear, texto, word, hoja, herramientas] + [diapositivas, laminas, autoguardado]
+    partes = [teclear, texto, word, hoja, herramientas] + [diapositivas, laminas, objetos, autoguardado]
     for f in partes: yield from f(v)
     Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK); yield
     for i, t in enumerate(v.paginas()): v.tabs.set_selected_page(t); yield; yield; captura(v, '9-oscuro-%d' % i)
