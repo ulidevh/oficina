@@ -181,7 +181,7 @@ class Texto(Pagina):
         s.abre_p = boton('oficina-esquema-symbolic', 'Mostrar el esquema', lambda: s.ver_panel(True)); s.abre_p.set_halign(Gtk.Align.START); s.abre_p.set_valign(Gtk.Align.START); s.abre_p.add_css_class('abre-esquema'); s.abre_p.add_css_class('circular')
         o = Gtk.Overlay(child=s.scroll, hexpand=True); o.add_overlay(s.abre_p); m = caja(s.rv, s.panel, o, esp=0, vexpand=True); m.add_css_class('escritorio'); s.con_barra(caja(s.rh, m, vertical=True, esp=0), tarjeta=lambda b: b)
         va = s.scroll.get_vadjustment(); va.connect('value-changed', lambda *_: (s.rv.queue_draw(), s.revisar())); va.connect('changed', lambda *_: (s.rv.queue_draw(), s.rh.queue_draw())); s.ver_panel(True); s.revisar(); s._esquema()
-        s._tema = Adw.StyleManager.get_default().connect('notify::dark', lambda *_: s.repintar())
+        al_cambiar_tema(s, s.repintar)
 
     # ----- etiquetas -----
     def tag(s, clase, clave):

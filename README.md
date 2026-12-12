@@ -107,6 +107,7 @@ git pull && ./instalar.sh     # actualizar; cierra y vuelve a abrir la app
 - Gráficas de barras, líneas y pastel.
 - Filtros, orden, formato de tabla, unir celdas, fijar filas y columnas, varias hojas.
 - La barra ofrece accesos a rellenar celdas, ordenar filas, fijar filas y columnas y convertir fórmulas en valores. En ventanas estrechas siguen disponibles desde «Más».
+- «Insertar» añade filas arriba o abajo, columnas a la izquierda o derecha, y hojas nuevas. «Editar» agrupa cortar, copiar, pegar y borrar contenido.
 - Formatos de moneda, porcentaje, fecha y decimales; bordes, relleno y texto girado.
 
 ### Presentaciones

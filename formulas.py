@@ -1,7 +1,11 @@
 """Motor de fórmulas y formato de números. No depende de GTK."""
 import datetime as dt, math, re, statistics
+from collections import OrderedDict
 from openpyxl.utils import get_column_letter as letra, column_index_from_string as num_col
 from openpyxl.utils.datetime import to_excel, from_excel
+
+MAXF, MAXC = 1048576, 16384
+MAX_ARBOLES = 2048
 
 ES = dict(p.split('=') for p in '''SUMA=SUM PROMEDIO=AVERAGE MIN=MIN MAX=MAX CONTAR=COUNT CONTARA=COUNTA
 CONTAR.BLANCO=COUNTBLANK SI=IF SI.ERROR=IFERROR SI.ND=IFNA SI.CONJUNTO=IFS Y=AND O=OR NO=NOT XO=XOR REDONDEAR=ROUND
@@ -131,6 +135,9 @@ def recorrer(f, hoja_formula, hoja, eje, en, n):
                         if w is None:       # la orilla borrada se encoge si el rango sobrevive
                             w = None if len(partes) == 1 else (en if j == 0 else en - 1)
                         v = w
+                        limite = MAXF if eje == 'f' else MAXC
+                        if v is not None and v > limite:
+                            v = limite if n > 0 and j == 1 else None
                         if v is None or v < 1: nuevo = None; break
                         if eje == 'f': fil = str(v)
                         else: col = letra(v)
@@ -369,12 +376,16 @@ class Rango:
         f1, c1, f2, c2 = s.lim
         return [[s.m.valor(s.hoja, f, c) for c in range(c1, c2 + 1)] for f in range(f1, f2 + 1)]
 
+    def valores(s, solo_presentes=False):
+        for f, c in s.m.posiciones(s.hoja, s.lim, solo_presentes):
+            yield s.m.valor(s.hoja, f, c)
+
 
 class Motor:
     """Calcula celdas de un libro de openpyxl. `cache_archivo(hoja, f, c)` da el último valor guardado."""
 
     def __init__(s, libro, cache_archivo=lambda h, f, c: None):
-        s.libro, s.cache_archivo, s.arboles = libro, cache_archivo, {}
+        s.libro, s.cache_archivo, s.arboles = libro, cache_archivo, OrderedDict()
         s.limpiar()
 
     def limpiar(s):
@@ -386,11 +397,18 @@ class Motor:
         raise ErrorF('#REF!')
 
     def arbol(s, f):
-        if f not in s.arboles:
-            try: s.arboles[f] = _Analiza(f[1:]).arbol
-            except NoSoportada as e: s.arboles[f] = e
-        a = s.arboles[f]
-        if isinstance(a, Exception): raise a
+        try:
+            a = s.arboles.pop(f)
+        except KeyError:
+            try:
+                a = _Analiza(f[1:]).arbol
+            except NoSoportada as e:
+                a = str(e)
+        s.arboles[f] = a
+        if len(s.arboles) > MAX_ARBOLES:
+            s.arboles.popitem(last=False)
+        if isinstance(a, str):
+            raise NoSoportada(a)
         return a
 
     def _crudo(s, h, f, c):
@@ -406,34 +424,36 @@ class Motor:
         """Valor calculado; lanza ErrorF. Las dependencias se resuelven sin recursión."""
         k = (h, f, c)
         if k not in s.cache:
+            crudo = s._crudo(*k)
+            if not s.es_formula(crudo):
+                if isinstance(crudo, (dt.date, dt.time, dt.timedelta)):
+                    return to_excel(crudo)
+                if isinstance(crudo, str) and crudo.startswith('#') and TOK.fullmatch(crudo):
+                    raise ErrorF(crudo)
+                return crudo
             pila = [(k, False)]
             while pila:
                 q, listo = pila.pop()
                 if q in s.cache: s.curso.discard(q) if listo else None; continue
                 v = s._crudo(*q)
-                if not s.es_formula(v):
-                    s.cache[q] = to_excel(v) if isinstance(v, (dt.date, dt.time, dt.timedelta)) else \
-                        ErrorF(v) if isinstance(v, str) and v[:1] == '#' and TOK.fullmatch(v) else v
-                    continue
                 if listo:
                     s.cache[q] = s._calcular(q, v); s.curso.discard(q); continue
                 if q in s.curso: s.cache[q] = ErrorF('#CIRC!'); continue
                 s.curso.add(q); pila.append((q, True))
-                try: refs = list(_refs(s.arbol(v))) if isinstance(v, str) else []
-                except NoSoportada: refs = []
+                try: refs = _refs(s.arbol(v)) if isinstance(v, str) else ()
+                except NoSoportada: refs = ()
                 for _, hr, lim, _ in refs:
                     try: hr = s.hoja(hr) if hr else q[0]
                     except ErrorF: continue
-                    f1, c1, f2, c2 = s.acotar(hr, lim)
                     celdas = s.libro[hr]._cells
-                    for ff in range(f1, f2 + 1):
-                        for cc in range(c1, c2 + 1):
-                            x = celdas.get((ff, cc))
-                            if x is not None and x.data_type == 'f' and s.es_formula(x.value) and (hr, ff, cc) not in s.cache:
-                                if (hr, ff, cc) in s.curso: s.cache[q] = ErrorF('#CIRC!')
-                                else: pila.append(((hr, ff, cc), False))
+                    for ff, cc in s.posiciones(hr, s.acotar(hr, lim), solo_presentes=True):
+                        x = celdas.get((ff, cc))
+                        ref = (hr, ff, cc)
+                        if x is not None and x.data_type == 'f' and s.es_formula(x.value) and ref not in s.cache:
+                            if ref in s.curso: s.cache[q] = ErrorF('#CIRC!')
+                            else: pila.append((ref, False))
         v = s.cache[k]
-        if isinstance(v, ErrorF): raise v
+        if isinstance(v, ErrorF): raise ErrorF(str(v))
         return v
 
     def _calcular(s, q, f):
@@ -444,7 +464,7 @@ class Motor:
             if isinstance(v, complex): raise ErrorF('#NUM!')
             if isinstance(v, float) and not math.isfinite(v): raise ErrorF('#NUM!')
             return 0 if v is None else v
-        except ErrorF as e: return e
+        except ErrorF as e: return ErrorF(str(e))
         except NoSoportada:
             s.viejas.add(q)
             v = s.cache_archivo(*q)
@@ -457,6 +477,17 @@ class Motor:
     def acotar(s, h, lim):
         f1, c1, f2, c2 = lim; w = s.libro[h]
         return f1 or 1, c1 or 1, f2 or max(w.max_row, 1), c2 or max(w.max_column, 1)
+
+    def posiciones(s, hoja, lim, solo_presentes=False):
+        """Recorre el rango en orden de filas sin visitar celdas ausentes cuando se pueden omitir."""
+        f1, c1, f2, c2 = lim
+        celdas = s.libro[hoja]._cells
+        if solo_presentes and (f2 - f1 + 1) * (c2 - c1 + 1) > len(celdas):
+            yield from sorted(k for k in celdas if f1 <= k[0] <= f2 and c1 <= k[1] <= c2)
+        else:
+            for f in range(f1, f2 + 1):
+                for c in range(c1, c2 + 1):
+                    yield f, c
 
     def uno(s, v):
         if isinstance(v, Rango):
@@ -539,8 +570,10 @@ def criterio(c):
 
 def plano(*a):
     for v in a:
-        if isinstance(v, (Rango, list)):
-            for f in matriz(v): yield from f
+        if isinstance(v, Rango):
+            yield from v.valores()
+        elif isinstance(v, list):
+            for f in v: yield from f
         else: yield v
 
 
@@ -549,7 +582,8 @@ def nums(*a):
     r = []
     for v in a:
         if isinstance(v, (Rango, list)):
-            r += [x for f in matriz(v) for x in f if isinstance(x, (int, float)) and not isinstance(x, bool)]
+            valores = v.valores(solo_presentes=True) if isinstance(v, Rango) else plano(v)
+            r.extend(x for x in valores if isinstance(x, (int, float)) and not isinstance(x, bool))
         elif v is not None: r.append(numero(v))
     return r
 

@@ -1,5 +1,6 @@
 """Lo que comparten las tres clases de página."""
 import os, shutil, tempfile
+from weakref import WeakMethod
 import gi
 gi.require_version('Gtk', '4.0'); gi.require_version('Adw', '1')
 from gi.repository import Adw, Gdk, GLib, GObject, Graphene, Gsk, Gtk, Pango
@@ -33,6 +34,31 @@ def acento(ext): return rgba(COLOR[ext][0])
 
 
 def oscuro(): return Adw.StyleManager.get_default().get_dark()
+
+
+def al_cambiar_tema(widget, actualizar):
+    """Observa el tema mientras el editor está realizado, sin retener pestañas cerradas."""
+    gestor = Adw.StyleManager.get_default()
+    llamada = WeakMethod(actualizar)
+    conexion = None
+
+    def cambio(*_):
+        if funcion := llamada():
+            funcion()
+
+    def conectar(*_):
+        nonlocal conexion
+        conexion = gestor.connect('notify::dark', cambio)
+        cambio()
+
+    def desconectar(*_):
+        nonlocal conexion
+        if conexion is not None:
+            gestor.disconnect(conexion)
+            conexion = None
+
+    widget.connect('realize', conectar)
+    widget.connect('unrealize', desconectar)
 
 
 def rgba(h, adaptar=False):

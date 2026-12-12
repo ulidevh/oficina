@@ -120,6 +120,9 @@ def hoja(v):
     assert not p.ayuda_funcion.get_visible()
     for i, f in enumerate([['Concepto', 'Enero', 'Febrero', 'Total'], ['Renta', '$5,000', '$5,000', '=SUMA(B2:C2)'], ['Luz y gas natural de la casa', '$350.50', '$410', '=SUMA(B3:C3)'], ['Total', '=SUMA(B2:B3)', '', '=SUMA(D2:D3)'], ['Fecha', '1/12/2026', '50%', '=1/0']], 1):
         for j, t in enumerate(f, 1): r.ir(i, j); r.editar(t) ; r.terminar()
+    r.ir(2, 2); p.filas('f', 1, despues=True)
+    assert p.h['A3'].value is None and p.h['A4'].value.startswith('Luz') and r.act[0] == 3
+    p.deshacer(); assert p.h['A3'].value.startswith('Luz')
     r.ir(1, 1); r.ir(1, 4, True); p.alternar('b'); p.con_estilo(lambda x: setattr(x, 'fill', H.PatternFill('solid', fgColor='FFCFE3FB'))); r.ir(2, 2); r.ir(4, 4, True); yield; assert 'Suma' in p.info.get_label(), p.info.get_label(); captura(v, '4-hoja')
     p.copiar(); r.ir(7, 2); p.pegar_texto(H.Hoja.copiado[0]); assert p.h['D7'].value == '=SUM(B7:C7)', p.h['D7'].value; p.deshacer(); assert p.h['D7'].value is None
     r.ir(7, 1); p.pegar_texto('a\t1\r\nb\t2\r\n'); assert p.h['B8'].value == 2
@@ -175,7 +178,9 @@ def herramientas(v):
     import openpyxl
     from PIL import Image
     v.set_default_size(1500, 760); v.nuevo('xlsx'); yield; p = v.pag; r = p.r
-    assert p.barra_f.has_css_class('barra-hoja') and p.barra_f.c.get_halign() == Gtk.Align.START
+    assert p.barra_f.c.get_halign() == Gtk.Align.FILL
+    assert all(p.barra_f.p[n].get_hexpand() for n in ('editar', 'insertar', 'quitar'))
+    assert p.barra_f.p['insertar'].l.get_text() == 'Insertar'
     for i, f in enumerate([['Mes', 'Ingresos', 'Gastos'], ['Enero', '$52,000', '$31,500'], ['Febrero', '$48,500', '$35,200'], ['Marzo', '$61,000', '$33,900'], ['Abril', '$58,300', '$40,100'], ['Mayo', '$66,700', '$38,400']], 1):
         for j, t in enumerate(f, 1): p.escribir((i, j), t)
     p.borde('todos'); p.deshacer(); r.ir(7, 2); p.funcion('SUMA'); assert r.ed.get_text() == '=SUMA(B2:B6)', r.ed.get_text(); r.terminar(); assert p.l.valor(p.h, 7, 2)[0] == 286500; r.ir(2, 3); r.ir(6, 3, True); p.funcion('PROMEDIO'); assert p.h['C7'].value == '=AVERAGE(C2:C6)'; p.deshacer(); p.deshacer()

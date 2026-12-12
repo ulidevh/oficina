@@ -29,6 +29,23 @@ class P(unittest.TestCase):
         s.p(1, 5, '=D1*2'); s.l.rellenar(s.h, (1, 5, 1, 5), (1, 5, 3, 5)); s.assertEqual(s.h['E3'].value, '=D3*2')
         s.p(1, 6, '31/01/2026'); s.l.rellenar(s.h, (1, 6, 1, 6), (1, 6, 1, 7)); s.assertEqual(s.h['G1'].value, dt.datetime(2026, 2, 1))
 
+    def test_insertar_sin_desbordar_la_hoja(s):
+        s.p(L.MAXF, 2, 'Última fila')
+        s.p(1, L.MAXC, 'Última columna')
+        antes = s.foto()
+        for eje in ('f', 'c'):
+            with s.assertRaisesRegex(L.NoSePuede, 'rebasa el límite'):
+                s.l.mover(s.h, eje, 2, 1)
+            s.assertEqual(s.foto(), antes)
+
+    def test_copia_dispersa(s):
+        s.p(150000, 2, '20'); celda = s.h['B150000']; celda.comment = openpyxl.comments.Comment('Nota', 'Oficina')
+        celda.number_format = '0.00'
+        copia = s.l.copiar(s.h, (5, 2, 150000, 3))
+        s.assertEqual(set(copia), {(149995, 0)})
+        s.assertEqual(copia[149995, 0], (20, 'n', celda._style, None, None))
+        s.assertIsNot(copia[149995, 0][2], celda._style)
+
     def test_rellenar_borde(s):
         s.p(1, 4, '=$A1+B$2'); s.p(1, 5, 'anterior'); s.p(2, 4, '=D1'); s.p(3, 4, 'texto')
         s.h['D1'].number_format = '0.00'

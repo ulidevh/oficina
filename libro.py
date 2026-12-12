@@ -10,7 +10,7 @@ from openpyxl.worksheet.filters import AutoFilter, FilterColumn, Filters
 from lxml import etree
 import formulas as F
 
-MAXF, MAXC = 1048576, 16384
+MAXF, MAXC = F.MAXF, F.MAXC
 _escribe_celda = _writer.write_cell
 
 
@@ -195,11 +195,16 @@ class Libro:
     def mover(s, h, eje, en, n):
         """Inserta (n>0) o borra (n<0) filas 'f' o columnas 'c', ajustando fórmulas, anchos y celdas unidas."""
         s._permitido(h)
-        forms = {(w, k): x._value for w in s.w.worksheets for k, x in w._cells.items() if x.data_type == 'f'}
-        uniones = [str(r) for r in h.merged_cells.ranges]; filtro = h.auto_filter.ref
-        i = 0 if eje == 'f' else 1; dentro = lambda v: n < 0 and en <= v < en - n
+        i = 0 if eje == 'f' else 1
+        lim = MAXF if eje == 'f' else MAXC
         dims = h.row_dimensions if eje == 'f' else h.column_dimensions
         dv = {(k if eje == 'f' else num_col(k)): d for k, d in dims.items()}
+        if n > 0 and (en + n - 1 > lim or any(k[i] >= en and k[i] > lim - n for k in h._cells)
+                      or any(k >= en and k > lim - n for k in dv)):
+            raise NoSePuede('La inserción rebasa el límite de la hoja')
+        forms = {(w, k): x._value for w in s.w.worksheets for k, x in w._cells.items() if x.data_type == 'f'}
+        uniones = [str(r) for r in h.merged_cells.ranges]; filtro = h.auto_filter.ref
+        dentro = lambda v: n < 0 and en <= v < en - n
         perdidas = {k: s.estado(h, *k) for k in list(h._cells) if dentro(k[i])}; dperd = {k: d for k, d in dv.items() if dentro(k)}
         s._mover(h, eje, en, n, uniones, dv)
         def atras():
@@ -342,7 +347,12 @@ class Libro:
         for f in range(r[0], r[2] + 1): w.writerow([s.texto(h, f, c) for c in range(r[1], r[3] + 1)])
         return b.getvalue()
 
-    def copiar(s, h, r): return [[s.estado(h, f, c) for c in range(r[1], r[3] + 1)] for f in range(r[0], r[2] + 1)]
+    def copiar(s, h, r):
+        """Copia solo estados existentes, sin los comentarios ni enlaces del libro de origen."""
+        a, b, _, _ = r
+        return {(f - a, c - b): (*estado[:3], None, None)
+                for f, c in s.m.posiciones(h.title, r, solo_presentes=True)
+                if (estado := s.estado(h, f, c)) is not None}
 
     def trasladar(s, h, e, origen, destino):
         """Pone un estado copiado en otra celda, ajustando referencias relativas."""

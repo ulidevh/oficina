@@ -33,6 +33,21 @@ class P(unittest.TestCase):
         for i in range(2, 8001): s.h[f'E{i}'] = f'=E{i-1}+1'
         s.assertEqual(s.m.valor('H', 8000, 5), 8000)
 
+    def test_rango_disperso(s):
+        s.h['D1'] = 4
+        s.h['D300000'] = '=B1+6'
+        s.assertEqual(s.c('=SUMA(D1:D300000)'), 11)
+        s.assertEqual(set(s.m.cache), {('H', 300000, 4), ('H', 9, 26)})
+        s.assertEqual(s.c('=UNIRCADENAS("-";FALSO;D1:D3)'), '4--')
+        s.assertEqual(s.c('=CONTAR.BLANCO(D1:D3)'), 2)
+
+    def test_limite_de_arboles(s):
+        for i in range(F.MAX_ARBOLES + 1):
+            s.m.arbol(f'={i}+1')
+        s.assertEqual(len(s.m.arboles), F.MAX_ARBOLES)
+        s.assertNotIn('=0+1', s.m.arboles)
+        s.assertEqual(s.c('=0+1'), 1)
+
     def test_no_soportada(s):
         s.assertEqual(s.c('=SI.ERROR(LAMBDA(1),2)'), '#¿?')
         s.m.cache_archivo = lambda *q: 42
@@ -120,6 +135,8 @@ class P(unittest.TestCase):
         s.assertEqual(r('=A1+$B$5+SUM(A1:A5)+Otra!A5', 'f', 3, 1), '=A1+$B$6+SUM(A1:A6)+Otra!A5')
         s.assertEqual(r('=A3+SUM(A1:A3)+SUM(A3:A9)+SUM(A3:A3)', 'f', 3, -1), '=#REF!+SUM(A1:A2)+SUM(A3:A8)+SUM(#REF!)')
         s.assertEqual(r('=C1+SUM(B:D)+SUM($3:$4)', 'c', 2, 2), '=E1+SUM(D:F)+SUM($3:$4)')
+        s.assertEqual(r('=A1048576+SUM(A2:A1048576)', 'f', 2, 1), '=#REF!+SUM(A3:A1048576)')
+        s.assertEqual(r('=XFD1+SUM(XFC1:XFD1)', 'c', 2, 1), '=#REF!+SUM(XFD1:XFD1)')
 
     def test_formato(s):
         for v, f, e in [(1234.567, '#,##0.00', '1,234.57'), (-5, '0.0', '-5.0'), (.256, '0%', '26%'), (-3, '#,##0;(#,##0)', '(3)'), (0, '0;0;"-"', '-'),

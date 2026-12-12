@@ -46,6 +46,28 @@ class Sistema(unittest.TestCase):
             s.assertIn(f'.color-xlsx {{ --accent-bg-color: #{fuerte}; --accent-fg-color: #ffffff; --accent-color: #{tono}; }}', css)
         s.assertEqual(errores, [])
 
+    def test_observar_tema_solo_durante_el_editor(s):
+        class Gestor(comun.GObject.Object):
+            dark = comun.GObject.Property(type=bool, default=False)
+
+        class Editor(comun.GObject.Object):
+            __gsignals__ = {'realize': (comun.GObject.SignalFlags.RUN_LAST, None, ()),
+                            'unrealize': (comun.GObject.SignalFlags.RUN_LAST, None, ())}
+
+            def actualizar(e):
+                actualizaciones.append(gestor.props.dark)
+
+        gestor, editor, actualizaciones = Gestor(), Editor(), []
+        with patch.object(comun.Adw.StyleManager, 'get_default', return_value=gestor):
+            comun.al_cambiar_tema(editor, editor.actualizar)
+        editor.emit('realize')
+        gestor.props.dark = True
+        editor.emit('unrealize')
+        gestor.props.dark = False
+        s.assertEqual(actualizaciones, [False, True])
+        editor.emit('realize')
+        s.assertEqual(actualizaciones, [False, True, False])
+
     def test_ortografia(s):
         c = ortografia.Corrector('es_MX')
         if not c.ds: s.skipTest('sin diccionario de español')
