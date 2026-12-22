@@ -63,12 +63,10 @@ scrolledwindow.pildora { margin: 2px 10px 6px 10px; border-radius: 22px; backgro
 .escritorio { background: mix(@view_bg_color, var(--accent-bg-color), .035); }
 .regla { background: mix(@view_bg_color, var(--accent-bg-color), .035); color: @view_fg_color; }
 .panel-esquema { padding: 12px 8px 12px 14px; }
-.esquema-titulo { font-size: 1.05em; padding: 8px 6px 6px 6px; opacity: .8; }
 .esquema { background: none; }
 .esquema row { border-radius: 16px; padding: 6px 12px; margin: 1px 0; }
 .esquema row.nivel2 { opacity: .8; }
 .esquema row.aqui { background: alpha(var(--accent-bg-color), .18); color: var(--accent-color); font-weight: 600; opacity: 1; }
-.esquema row.vacio { font-style: italic; opacity: .65; padding: 0 6px; }
 .abre-esquema { margin: 10px; }
 .nota { border-radius: 8px; }
 .renglon-formula { padding: 0 22px; min-height: 32px; border-bottom: 1px solid alpha(currentColor,.1); }

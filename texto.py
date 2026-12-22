@@ -141,7 +141,7 @@ class Texto(Edicion, Pagina):
         g = Gtk.GestureClick(button=1, propagation_phase=Gtk.PropagationPhase.CAPTURE); g.connect('pressed', s._margen); s.v.add_controller(g)
         s.conectar(); s.h.activo = True; s.acciones(); f = Gtk.EventControllerFocus(); f.connect('notify::is-focus', lambda c, _: s._foco() if c.is_focus() else None); s.v.add_controller(f)
         s.lista_t = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE); s.lista_t.add_css_class('esquema'); s.lista_t.connect('row-activated', lambda l, r: s.ir_a(r.linea))
-        s.panel = caja(caja(boton('oficina-volver-symbolic', 'Ocultar el esquema', lambda: s.ver_panel(False))), Gtk.Label(label='Esquema del documento', xalign=0, wrap=True, css_classes=['esquema-titulo']), Gtk.ScrolledWindow(child=s.lista_t, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER), vertical=True, width_request=232); s.panel.add_css_class('panel-esquema')
+        s.panel = caja(caja(boton('oficina-volver-symbolic', 'Ocultar el esquema', lambda: s.ver_panel(False))), Gtk.ScrolledWindow(child=s.lista_t, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER), vertical=True, width_request=232); s.panel.add_css_class('panel-esquema')
         s.abre_p = boton('oficina-esquema-symbolic', 'Mostrar el esquema', lambda: s.ver_panel(True)); s.abre_p.set_halign(Gtk.Align.START); s.abre_p.set_valign(Gtk.Align.START); s.abre_p.add_css_class('abre-esquema'); s.abre_p.add_css_class('circular')
         o = Gtk.Overlay(child=s.scroll, hexpand=True); o.add_overlay(s.abre_p); m = caja(s.rv, s.panel, o, esp=0, vexpand=True); m.add_css_class('escritorio'); s.con_barra(caja(s.rh, m, vertical=True, esp=0), tarjeta=lambda b: b)
         va = s.scroll.get_vadjustment(); va.connect('value-changed', lambda *_: (s.rv.queue_draw(), s.revisar())); va.connect('changed', lambda *_: (s.rv.queue_draw(), s.rh.queue_draw(), s.paginas.pedir())); s.ver_panel(True); s.revisar(); s._esquema(); s.paginas.pedir()
@@ -307,8 +307,8 @@ class Texto(Edicion, Pagina):
             s._esq = 0; l = s.esquema()
             if l == getattr(s, '_esq_v', None): return False
             s._esq_v = l; s.lista_t.remove_all()
-            for niv, t, n in l or [(0, 'Los títulos que agregues al documento se mostrarán aquí.', None)]:
-                x = Gtk.Label(label=t, xalign=0, margin_start=max(niv - 1, 0) * 14, wrap=n is None, ellipsize=Pango.EllipsizeMode.NONE if n is None else Pango.EllipsizeMode.END, tooltip_text=t if n is not None else None); f = Gtk.ListBoxRow(child=x, activatable=n is not None); f.linea = n; f.add_css_class('vacio' if n is None else 'nivel%d' % min(niv, 2)); s.lista_t.append(f)
+            for niv, t, n in l:
+                x = Gtk.Label(label=t, xalign=0, margin_start=max(niv - 1, 0) * 14, ellipsize=Pango.EllipsizeMode.END, tooltip_text=t); f = Gtk.ListBoxRow(child=x, activatable=True); f.linea = n; f.add_css_class('nivel%d' % min(niv, 2)); s.lista_t.append(f)
             s._aqui(); return False
         if not s._esq: s._esq = GLib.timeout_add(250, arma)
 
