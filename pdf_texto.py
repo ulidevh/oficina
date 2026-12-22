@@ -166,6 +166,7 @@ class Letras:
             chico = e.get('vert') in ('superscript', 'subscript')
             d = s.fuente(e, .62 if chico else 1)[0]
             pon(Pango.attr_font_desc_new(d), i, f)
+            pon(Pango.attr_insert_hyphens_new(False), i, f)
             alza = e.get('n_position', 0) + (e.get('sz', 10) * (.34 if e['vert'] == 'superscript' else -.12) if chico else 0)
             if alza:
                 pon(Pango.attr_rise_new(int(alza * K)), i, f)

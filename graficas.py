@@ -93,9 +93,10 @@ def _corto(v, fmt, gran):
 
 def dibujar(v, sn, g, caja_, elegida):
     """Dibuja la gráfica en caja_=(x, y, w, h). Devuelve [(rectángulo, texto de ayuda)]."""
-    x, y, w, h = caja_; osc = oscuro(); sup = rgba('26262A' if osc else 'FFFFFF'); tinta, suave, raya = rgba('EFEFEF' if osc else '191919'), rgba('A8A8A8' if osc else '666666'), rgba('FFFFFF' if osc else '000000'); raya.alpha = .12
+    x, y, w, h = caja_; papel = getattr(v, 'papel', False); osc = oscuro() and not papel; sup = rgba('26262A' if osc else 'FFFFFF'); tinta, suave, raya = rgba('EFEFEF' if osc else '191919'), rgba('A8A8A8' if osc else '666666'), rgba('FFFFFF' if osc else '000000'); raya.alpha = .12
     pal = [rgba(c) for c in (OSCURO if osc else CLARO)]; ac = acento('.xlsx'); q = Gsk.RoundedRect(); q.init_from_rect(R(x, y, w, h), 8); som = rgba('000000'); som.alpha = .12
-    sn.append_outset_shadow(q, som, 0, 1, 0, 4); sn.push_rounded_clip(q); sn.append_color(sup, R(x, y, w, h)); ay = []
+    if not papel: sn.append_outset_shadow(q, som, 0, 1, 0, 4)
+    sn.push_rounded_clip(q); sn.append_color(sup, R(x, y, w, h)); ay = []
     def txt(t, px, py, al=0, c=suave, tam=9, neg=False, ancho=None):
         l = v.create_pango_layout(t); d = v.get_pango_context().get_font_description().copy(); d.set_size(int(tam * Pango.SCALE)); d.set_weight(Pango.Weight.BOLD if neg else Pango.Weight.NORMAL); l.set_font_description(d)
         if ancho: l.set_width(int(max(ancho, 10) * Pango.SCALE)); l.set_ellipsize(Pango.EllipsizeMode.END); l.set_height(-1)

@@ -604,6 +604,15 @@ class Hoja(Pagina):
 
     def riesgos(s): return s.l.riesgos
     def guardar(s, ruta): s.l.w.active = s.l.w.index(s.h); guardar_atomico(ruta, s.l.guardar)
+    def pasos_pdf(s, ruta):
+        """El PDF por partes: todas las hojas visibles con contenido, desde el libro y no desde la vista."""
+        import pdf_hoja
+        return pdf_hoja.pasos(s.l, ruta, s.r.get_pango_context().get_font_map(), s.ruta or s.propuesto)
+
+    def a_pdf(s, ruta):
+        for _ in s.pasos_pdf(ruta):
+            pass
+
     def confirmar(s):
         if s.barra.has_focus(): return s._de_barra(0)
         return s.r.terminar()

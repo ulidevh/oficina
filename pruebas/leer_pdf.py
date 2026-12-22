@@ -57,7 +57,10 @@ def _textos(flujos, letras):
                 mapa, ancho = letras.get(m[1], (None, 1))
                 continue
             t = ''
-            for hexa, plano in re.findall(rb'<(\w+)>|\(((?:\\.|[^\\)])*)\)', m[2], re.S):
+            for hexa, plano, hueco in re.findall(rb'<(\w+)>|\(((?:\\.|[^\\)])*)\)|(-?[\d.]+)', m[2], re.S):
+                if hueco:
+                    t += '\n' if abs(float(hueco)) > 700 else ''          # un salto grande es otra celda
+                    continue
                 b = bytes.fromhex(hexa.decode()) if hexa else re.sub(rb'\\(\d{3}|.)', lambda q: bytes([int(q[1], 8)]) if len(q[1]) == 3 else q[1], plano, flags=re.S)
                 for i in range(0, len(b), ancho):
                     n = int.from_bytes(b[i:i + ancho], 'big')
