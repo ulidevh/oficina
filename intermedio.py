@@ -3,7 +3,7 @@
 Los lectores de cada formato arman un `Doc` y `docx_armar.armar` lo pasa a .docx; al exportar, `docx_leer.leer` arma el `Doc`
 desde documento.py y cada escritor lo pasa a su formato. Las medidas van en puntos y los colores en 'RRGGBB'.
 Cada párrafo lleva su formato ya resuelto (`p` y la `f` de sus corridas) además del nombre de su estilo."""
-import io, re, zipfile
+import io, re, struct, zipfile
 from dataclasses import dataclass, field
 from lxml import etree
 from documento import contar
@@ -210,6 +210,18 @@ def url_buena(u):
     return u if ESQUEMA.match(u) else ''
 
 
+def tipo_de_campo(ins):
+    """'pagina' o 'paginas' si las instrucciones de un campo de Word son el número de hoja o el total."""
+    return {'PAGE': 'pagina', 'NUMPAGES': 'paginas', 'SECTIONPAGES': 'paginas'}.get(((ins or '').split() or [''])[0].upper())
+
+
+def url_de_campo(ins):
+    """La dirección de un campo HYPERLINK de Word, o ''."""
+    m = re.match(r'\s*HYPERLINK\s*(\\l\s*)?"?([^"\\]*)"?(?:\s*\\l\s*"([^"]*)")?', ins or '', re.I)
+    if not m: return ''
+    return url_buena('#' + m[2].strip()) if m[1] else url_buena(m[2].strip()) or url_buena('#' + (m[3] or ''))
+
+
 def agrega(partes, texto, f, url=''):
     """Pone texto al final, junto con la corrida anterior si tiene el mismo formato."""
     texto = limpio(texto)
@@ -304,6 +316,56 @@ def rejilla(t):
     return r, ocupa
 
 
+def unir_filas(filas, vacio):
+    """Filas de RTF o de .doc -> Tabla. Cada fila trae sus propias orillas (en twips): la cuadrícula es la unión de todas.
+
+    `filas` son pares (bloques de cada celda, {'left', 'gaph', 'jc', 'alto', 'titulo', 'pad', 'b', 'celdas'}); cada celda dice su orilla
+    derecha 'x', sus bordes 'b' ya resueltos y si se une con la de la izquierda ('mrg') o con la de arriba ('vmrg')."""
+    if not filas: return None
+    xs = []
+    for celdas, d in filas:
+        a, d['x'] = d['left'], []
+        for i in range(max(len(celdas), len(d['celdas']))):
+            a = max(d['celdas'][i]['x'] if i < len(d['celdas']) else a + 1440, a + 20)
+            d['x'].append(a)
+        xs += [d['left'], *d['x']]
+    orillas = []
+    for x in sorted(xs):
+        if not orillas or x - orillas[-1] > 15: orillas.append(x)
+    if len(orillas) > 1000: raise NoSeAbre('El documento tiene tablas demasiado grandes')
+    donde = lambda x: min(range(len(orillas)), key=lambda i: abs(orillas[i] - x))
+    ncols, d0 = len(orillas) - 1, filas[0][1]
+    res = Tabla([], [(b - a) / 20 for a, b in zip(orillas, orillas[1:])], d0['jc'], (orillas[0] + (d0['gaph'] if orillas[0] == -d0['gaph'] else 0)) / 20)
+    lado = dict(zip(LADOS, 'tlbr'))
+    abiertas = {}
+    for i, (celdas, d) in enumerate(filas):
+        fila, c, previa, empiezan = Fila([], d['alto'], d['titulo']), donde(d['left']), None, set()
+        if c: fila.celdas.append(Celda([vacio()], c))
+        for j, x in enumerate(d['x']):
+            fin = min(max(donde(x), c + 1), ncols)
+            if fin <= c: break
+            q = d['celdas'][j] if j < len(d['celdas']) else {'b': {}}
+            if q.get('mrg') and previa is not None:
+                previa.cols += fin - c
+                c = fin
+                continue
+            empiezan.add(c)
+            if q.get('vmrg') and c in abiertas and abiertas[c].cols == fin - c:
+                abiertas[c].filas += 1
+                previa, c = None, fin
+                continue
+            pad = {'t': 0, 'b': 0, 'l': d['gaph'] / 20, 'r': d['gaph'] / 20, **d['pad'], **q.get('pad', {})}
+            orilla = {'t': i == 0, 'b': i == len(filas) - 1, 'l': j == 0, 'r': j == len(d['x']) - 1}
+            bordes = {l: q['b'][k] if k in q['b'] else d['b'].get(k if orilla[k] else 'h' if k in 'tb' else 'v') for l, k in lado.items()}
+            previa = abiertas[c] = Celda(celdas[j] if j < len(celdas) else [vacio()], fin - c, 1, q.get('fondo'), bordes, q.get('v', 'top'), tuple(max(pad[k], 0) for k in 'tlbr'))
+            fila.celdas.append(previa)
+            c = fin
+        for k in set(abiertas) - empiezan: del abiertas[k]
+        if c < ncols: fila.celdas.append(Celda([vacio()], ncols - c))
+        res.filas.append(fila)
+    return res
+
+
 # ----- imágenes -----
 def tipo_imagen(d):
     """Extensión según los primeros bytes, o ''."""
@@ -332,6 +394,22 @@ def a_png(d):
             (i if i.mode in ('1', 'L', 'LA', 'P', 'RGB', 'RGBA') else i.convert('RGB')).save(b, 'PNG')
             return b.getvalue()
     except Exception: return None
+
+
+def dib_a_png(d):
+    """Un mapa de bits de Windows sin encabezado de archivo, como PNG; b'' si no se entiende."""
+    if len(d) < 41: return b''
+    tam, bits, usados = struct.unpack('<I', d[:4])[0], struct.unpack('<H', d[14:16])[0], struct.unpack('<I', d[32:36])[0]
+    paleta = (min(usados, 256) or 2 ** bits if bits <= 8 else 0) * 4
+    return a_png(b'BM' + struct.pack('<IHHI', len(d) + 14, 0, 0, 14 + min(tam, 200) + paleta) + d) or b''
+
+
+def wmf_con_medida(d, w, h):
+    """Un WMF con el encabezado que dice su tamaño (en puntos); sin él, otros programas no lo muestran bien."""
+    if not d or d[:4] == b'\xd7\xcd\xc6\x9a': return d
+    c, n = struct.pack('<IHhhhhHI', 0x9ac6cdd7, 0, 0, 0, *(min(max(round(x * 20), 1), 32767) for x in (w, h)), 1440, 0), 0
+    for x in struct.unpack('<10H', c): n ^= x
+    return c + struct.pack('<H', n) + d
 
 
 def recortar(d, izq, arriba, der, abajo):

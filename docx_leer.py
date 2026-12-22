@@ -3,8 +3,8 @@ import re
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from lxml import etree
 from documento import Estilos, NS, W, elem, qn, val, xml
-from intermedio import (LADOS, LADO_WORD, LETRA, PARRAFO, RESALTES, SIMBOLOS, Ancla, Campo, Celda, Comentario, Corrida, Doc, Estilo, Fila, Hoja,
-                        Imagen, Lista, Nivel, Nota, Parrafo, Salto, Tabla, agrega, color, limpio, numerar, recortar, sin_espacio, url_buena)
+from intermedio import (LADOS, LADO_WORD, LETRA, PARRAFO, RESALTES, SIMBOLOS, Ancla, Campo, Celda, Comentario, Doc, Estilo, Fila,
+                        Imagen, Lista, Nivel, Nota, Parrafo, Salto, Tabla, agrega, color, limpio, numerar, recortar, sin_espacio, tipo_de_campo, url_buena, url_de_campo)
 
 MC = '{http://schemas.openxmlformats.org/markup-compatibility/2006}'
 M = '{http://schemas.openxmlformats.org/officeDocument/2006/math}'
@@ -13,7 +13,6 @@ WPS = '{http://schemas.microsoft.com/office/word/2010/wordprocessingShape}'
 CHART = '{http://schemas.openxmlformats.org/drawingml/2006/chart}'
 PIC = '{http://schemas.openxmlformats.org/drawingml/2006/picture}'
 ENVUELVE = {qn('w:' + n) for n in ('ins', 'moveTo', 'smartTag', 'customXml', 'sdt', 'sdtContent', 'dir', 'bdo')}
-CAMPOS = {'PAGE': 'pagina', 'NUMPAGES': 'paginas', 'SECTIONPAGES': 'paginas'}
 NO = ('0', 'false', 'off')
 BORDE = {'double': 'double', 'triple': 'double', 'dotted': 'dotted', 'dashed': 'dashed', 'dashSmallGap': 'dashed', 'dotDash': 'dashed', 'dotDotDash': 'dashed'}
 
@@ -149,15 +148,21 @@ class _Lector:
         s.r.listas[i] = Lista(niveles, 'g' + str(ab), dict(inicios))
 
     def _hoja(s):
-        g, x = s.d.medidas(), s.d.cuerpo.find(qn('w:sectPr'))
-        k = .75
-        m = x.find(qn('w:pgMar')) if x is not None else None
-        s.r.hoja = Hoja(g['w'] * k, g['h'] * k, g['left'] * k, g['right'] * k, g['top'] * k, g['bottom'] * k, numero(m, 'header', 720) / 20,
-                        numero(m, 'footer', 720) / 20, s.d.columnas(), color(s.d.color_pagina()))
-        for y in s.d.cuerpo.iter(qn('w:sectPr')):
-            t, u = y.find(qn('w:pgSz')), x.find(qn('w:pgSz')) if x is not None else None
-            if y is not x and (val(t, 'w:w'), val(t, 'w:h')) != (val(u, 'w:w'), val(u, 'w:h')):
-                s.r.pierde('el tamaño distinto de algunas páginas: todas quedan como las últimas')
+        """La hoja de la sección con más párrafos: el modelo solo tiene una."""
+        secciones, n = [], 0
+        for e in s.d.cuerpo.iter(qn('w:p'), qn('w:sectPr')):
+            if e.tag == qn('w:p'): n += 1
+            else:
+                secciones.append((n, e))
+                n = 0
+        x = max(secciones, key=lambda y: y[0])[1] if secciones else None
+        t, m, h = x.find(qn('w:pgSz')) if x is not None else None, x.find(qn('w:pgMar')) if x is not None else None, s.r.hoja
+        h.w, h.h = max(numero(t, 'w', 12240) / 20, 72), max(numero(t, 'h', 15840) / 20, 72)
+        for k, w, o in (('izq', 'left', 1440), ('der', 'right', 1440), ('arriba', 'top', 1440), ('abajo', 'bottom', 1440), ('enc', 'header', 720), ('pie', 'footer', 720)): setattr(h, k, abs(numero(m, w, o)) / 20)
+        c = x.find(qn('w:cols')) if x is not None else None
+        h.columnas, h.fondo = min(max(int(numero(c, 'num', 1)), 1), 9), color(s.d.color_pagina())
+        if len({(val(y.find(qn('w:pgSz')), 'w:w'), val(y.find(qn('w:pgSz')), 'w:h')) for _, y in secciones}) > 1:
+            s.r.pierde('el tamaño distinto de algunas páginas: todas quedan iguales')
 
     def _encabezados(s):
         sec = s.d.d.sections[0]
@@ -229,21 +234,15 @@ class _Lector:
                 s.dentro(e, partes, url_buena(u) or (url_buena('#' + a) if a else '') or url)
             elif e.tag in ENVUELVE: s.dentro(e, partes, url)
             elif e.tag == qn('w:fldSimple'):
-                k = (val(e, 'w:instr') or '').split()
-                if k and k[0].upper() in CAMPOS: partes.append(Campo(CAMPOS[k[0].upper()], letra(s.base)))
-                else: s.dentro(e, partes, s._url(val(e, 'w:instr')) or url)
+                k = tipo_de_campo(val(e, 'w:instr'))
+                if k: partes.append(Campo(k, letra(s.base)))
+                else: s.dentro(e, partes, url_de_campo(val(e, 'w:instr')) or url)
             elif e.tag == qn('w:bookmarkStart'): s._ancla(e, partes)
             elif e.tag in (M + 'oMath', M + 'oMathPara'): s._ecuacion(e, partes, letra(s.base), url)
 
     def _ecuacion(s, e, partes, f, url):
         agrega(partes, ''.join(t.text or '' for t in e.iter(M + 't')), f, url)
         s.r.pierde('las ecuaciones: quedan como texto')
-
-    @staticmethod
-    def _url(ins):
-        m = re.match(r'\s*HYPERLINK\s+(\\l\s+)?"([^"]*)"(?:\s+\\l\s+"([^"]*)")?', ins or '', re.I)
-        if not m: return ''
-        return url_buena('#' + m[2]) if m[1] else url_buena(m[2]) if m[2] else url_buena('#' + (m[3] or ''))
 
     def corrida(s, r, partes, url):
         rp = r.find(qn('w:rPr'))
@@ -280,9 +279,9 @@ class _Lector:
         if t == 'begin': s.campos.append({'ins': '', 'url': '', 'oculto': True, 'res': False})
         elif s.campos:
             c = s.campos[-1]
-            k = (c['ins'].split() or [''])[0].upper()
-            if not c['res'] and k in CAMPOS and not any(x['oculto'] for x in s.campos[:-1]): partes.append(Campo(CAMPOS[k], f))
-            if t == 'separate': c.update(res=True, oculto=k in CAMPOS, url=s._url(c['ins']))
+            k = tipo_de_campo(c['ins'])
+            if not c['res'] and k and not any(x['oculto'] for x in s.campos[:-1]): partes.append(Campo(k, f))
+            if t == 'separate': c.update(res=True, oculto=bool(k), url=url_de_campo(c['ins']))
             else: s.campos.pop()
 
     def _simbolo(s, h, partes, f, u):

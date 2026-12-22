@@ -1,8 +1,8 @@
 """Leer y escribir texto enriquecido (.rtf) con el modelo neutro. Sin GTK y sin programas externos."""
 import codecs, re, struct
-from intermedio import (LADOS, LADO_WORD, LETRA, MAX_CELDAS, PARRAFO, RESALTES, SIMBOLOS, Ancla, Campo, Celda, Comentario, Corrida, Doc, Estilo, Fila,
-                        Imagen, Lista, Nivel, NoSeAbre, Nota, Parrafo, Salto, Tabla, a_png, agrega, limpio, numerar, puntos_de, recortar, rejilla,
-                        sin_espacio, tipo_imagen, url_buena)
+from intermedio import (LADOS, LADO_WORD, LETRA, MAX_CELDAS, PARRAFO, RESALTES, SIMBOLOS, Ancla, Campo, Comentario, Corrida, Doc, Estilo,
+                        Imagen, Lista, Nivel, NoSeAbre, Nota, Parrafo, Salto, Tabla, a_png, agrega, dib_a_png, limpio, numerar, puntos_de, recortar, rejilla,
+                        sin_espacio, tipo_de_campo, tipo_imagen, unir_filas, url_buena, url_de_campo, wmf_con_medida)
 
 NFC = {'decimal': 0, 'upperRoman': 1, 'lowerRoman': 2, 'upperLetter': 3, 'lowerLetter': 4, 'decimalZero': 22, 'bullet': 23, 'none': 255}
 DE_NFC = {v: k for k, v in NFC.items()}
@@ -744,60 +744,11 @@ class _Lector:
         return True
 
     def _tabla(s, t):
-        """Las filas juntadas -> Tabla. Cada fila de un RTF trae sus propias orillas; la cuadrícula es la unión de todas."""
         if t['celdas'] or t['bloques']: t['filas'].append((t['celdas'] + ([t['bloques']] if t['bloques'] else []), {**s.fila, 'celdas': list(s.fila['celdas'])}))
-        if not t['filas']: return None
-        xs = []
-        for celdas, d in t['filas']:
-            n = len(celdas)
-            a, sal = d['left'], []
-            for i in range(max(n, len(d['celdas']))):
-                x = d['celdas'][i]['x'] if i < len(d['celdas']) else a + 1440
-                a = max(x, a + 20) if x - a < 20 else x
-                sal.append(a)
-            d['x'] = sal
-            xs += [d['left'], *sal]
-        orillas = []
-        for x in sorted(xs):
-            if not orillas or x - orillas[-1] > 15: orillas.append(x)
-        donde = lambda x: min(range(len(orillas)), key=lambda i: abs(orillas[i] - x))
-        anchos = [(b - a) / 20 for a, b in zip(orillas, orillas[1:])]
-        d0 = t['filas'][0][1]
-        gaph = d0['gaph']
-        res = Tabla([], anchos, d0['jc'], (orillas[0] + (gaph if orillas[0] == -gaph else 0)) / 20)
-        if len(anchos) > 1000: raise NoSeAbre('El documento tiene tablas demasiado grandes')
-        abiertas = {}
-        for i, (celdas, d) in enumerate(t['filas']):
-            fila, c = Fila([], d['alto'], d['titulo']), 0
-            ini = donde(d['left'])
-            if ini: fila.celdas.append(Celda([s._vacio()], ini))
-            c = ini
-            previa = None
-            for j, x in enumerate(d['x']):
-                fin = max(donde(x), c + 1) if c < len(anchos) else c
-                n = fin - c
-                if n <= 0: break
-                q = d['celdas'][j] if j < len(d['celdas']) else {'b': {}}
-                b = celdas[j] if j < len(celdas) else [s._vacio()]
-                if q.get('mrg') and previa is not None:
-                    previa.cols += n
-                    c = fin
-                    continue
-                if q.get('vmrg') and c in abiertas and abiertas[c].cols == n:
-                    abiertas[c].filas += 1
-                    previa, c = None, fin
-                    continue
-                pad = {**{'t': 0, 'b': 0, 'l': d['gaph'] / 20, 'r': d['gaph'] / 20}, **d['pad'], **q.get('pad', {})}
-                orilla = {'arriba': (i == 0, 'h'), 'abajo': (i == len(t['filas']) - 1, 'h'), 'izq': (j == 0, 'v'), 'der': (j == len(d['x']) - 1, 'v')}
-                bordes = {l: s._borde(q['b'][k]) if k in q['b'] else s._borde(d['b'].get(k if orilla[l][0] else orilla[l][1])) for l, k in LADO_RTF.items()}
-                previa = Celda(b, n, 1, q.get('fondo'), bordes, q.get('v', 'top'), tuple(max(pad[k], 0) for k in 'tlbr'))
-                fila.celdas.append(previa)
-                abiertas[c] = previa
-                c = fin
-            for k in set(abiertas) - _empiezan(d, donde, ini): del abiertas[k]
-            if c < len(anchos): fila.celdas.append(Celda([s._vacio()], len(anchos) - c))
-            res.filas.append(fila)
-        return res
+        for _, d in t['filas']:
+            d['b'] = {k: s._borde(m) for k, m in d['b'].items()}
+            for q in d['celdas']: q['b'] = {k: s._borde(m) for k, m in q['b'].items()}
+        return unir_filas(t['filas'], s._vacio)
 
     def _vacio(s): return Parrafo('Normal', dict(PARRAFO), s._letra(s.e.f))
 
@@ -810,7 +761,7 @@ class _Lector:
         s.e.fin = fin
 
     @staticmethod
-    def _tipo_campo(c): return {'PAGE': 'pagina', 'NUMPAGES': 'paginas', 'SECTIONPAGES': 'paginas'}.get((''.join(c['ins']).split() or [''])[0].upper())
+    def _tipo_campo(c): return tipo_de_campo(''.join(c['ins']))
 
     def _campo_en(s, tipo):
         if tipo and s.e.dest == 'texto' and s.e.buf is None: s.ctx.partes.append(Campo(tipo, s._letra(s.e.f)))
@@ -825,8 +776,7 @@ class _Lector:
             s._campo_en(t)
             s.e.dest = 'ignora'
             return
-        m = re.match(r'\s*HYPERLINK\s*(\\l\s*)?"?([^"]*)"?(?:\s*\\l\s*"([^"]*)")?', ins, re.I)
-        if m: s.e.url = (url_buena('#' + m[2].strip()) if m[1] else url_buena(m[2].strip()) or url_buena('#' + (m[3] or ''))) or s.e.url
+        s.e.url = url_de_campo(ins) or s.e.url
 
     def _aparte(s, al):
         """Lo que sigue en este grupo va a otro lugar; al cerrarlo, al(bloques)."""
@@ -879,15 +829,8 @@ class _Lector:
             t = re.sub(rb'[^0-9a-fA-F]', b'', b''.join(o['hex']))
             d = bytes.fromhex(t[:len(t) // 2 * 2].decode())
         w, h = (abs(o.get(k, 0)) / 20 for k in ('picwgoal', 'pichgoal'))
-        if o['tipo'] == 'dib' and len(d) > 40:
-            tam, bits, usados = struct.unpack('<I', d[:4])[0], struct.unpack('<H', d[14:16])[0], struct.unpack('<I', d[32:36])[0]
-            paleta = (min(usados, 256) or 2 ** bits if bits <= 8 else 0) * 4
-            d = a_png(b'BM' + struct.pack('<IHHI', len(d) + 14, 0, 0, 14 + min(tam, 200) + paleta) + d) or b''
-        elif o['tipo'] == 'wmf' and d[:4] != b'\xd7\xcd\xc6\x9a' and d:
-            c = struct.pack('<IHhhhhHI', 0x9ac6cdd7, 0, 0, 0, *(min(max(tw(x), 1), 32767) for x in (w or 72, h or 72)), 1440, 0)
-            n = 0
-            for x in struct.unpack('<10H', c): n ^= x
-            d = c + struct.pack('<H', n) + d
+        if o['tipo'] == 'dib': d = dib_a_png(d)
+        elif o['tipo'] == 'wmf': d = wmf_con_medida(d, w or 72, h or 72)
         if not tipo_imagen(d):
             if d: s.doc.pierde('algunas imágenes en un formato desconocido')
             return
@@ -986,15 +929,6 @@ class _Lector:
         d.estilos['Normal'] = s.estilos.get(0) or Estilo('Normal', dict(PARRAFO), {**LETRA, 'sz': 12.0, 'fuente': (s.fuentes.get(s.deff) or {}).get('nombre') or 'Times New Roman'})
         d.estilos['Normal'].nombre = 'Normal'
         return numerar(d)
-
-
-def _empiezan(d, donde, c):
-    """Columnas donde empieza alguna celda de la fila."""
-    r = set()
-    for x in d['x']:
-        r.add(c)
-        c = donde(x)
-    return r
 
 
 class _Colores:
