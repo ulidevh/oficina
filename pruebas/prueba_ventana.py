@@ -575,12 +575,17 @@ def dialogos(v):
     def selector(respuesta=Gtk.ResponseType.ACCEPT):
         d, = elegir._abiertos; assert d.get_visible()
         d.response(respuesta)
-    def en_casa(): d, = elegir._abiertos; d.set_current_folder(Gio.File.new_for_path(casa))
+    def en_casa():
+        """Cambia de carpeta y espera a que el selector termine de cargarla: lo hace por su cuenta."""
+        d, = elegir._abiertos
+        yield; d.set_current_folder(Gio.File.new_for_path(casa)); fin = time.time() + 10
+        while not (d.get_current_folder() and d.get_current_folder().get_path() == casa) and time.time() < fin: yield
+        yield; assert d.get_current_folder().get_path() == casa
     for e in ('docx', 'xlsx', 'pptx'):
         v.nuevo(e); yield
-        p = v.pag; p.modificado = True; v.guardar(); yield; en_casa(); yield
+        p = v.pag; p.modificado = True; v.guardar(); yield; yield from en_casa()
         selector(Gtk.ResponseType.CANCEL); assert not p.ruta and p.modificado and not elegir._abiertos, 'cancelar no guarda'
-        v.guardar(); yield; en_casa(); yield; selector(); yield
+        v.guardar(); yield; yield from en_casa(); selector(); yield
         assert p.ruta and os.path.dirname(p.ruta) == casa and not p.modificado, p.ruta
         assert zipfile.ZipFile(p.ruta).testzip() is None
     v.pdf(); yield; selector(); yield; yield
