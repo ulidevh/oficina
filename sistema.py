@@ -83,3 +83,17 @@ def abrir_vista_previa(f):
     """En Mac se imprime desde Vista Previa. Devuelve si se pudo abrir."""
     try: return subprocess.run(['open', '-a', 'Preview', f], capture_output=True, timeout=20).returncode == 0
     except (OSError, subprocess.TimeoutExpired): return False
+
+
+def instalar_diccionario(idioma, mac=MAC, datos=None):
+    """Qué hacer para tener el diccionario de ortografía de un idioma ('es', 'en'…) en este sistema."""
+    if mac: return 'brew reinstall aspell enchant'      # el aspell de Homebrew trae los diccionarios
+    if datos is None:
+        try: datos = open('/etc/os-release', encoding='utf-8').read()
+        except OSError: datos = ''
+    s = ' '.join(re.findall(r'^ID(?:_LIKE)?="?([^"\n]*)', datos, re.M)).lower()
+    if 'debian' in s or 'ubuntu' in s: return 'sudo apt install hunspell-' + {'en': 'en-us', 'pt': 'pt-br', 'de': 'de-de'}.get(idioma, idioma)
+    if 'fedora' in s or 'rhel' in s: return 'sudo dnf install hunspell-' + idioma
+    if 'suse' in s: return 'sudo zypper install myspell-' + idioma
+    if 'arch' in s: return 'sudo pacman -S hunspell-' + {'es': 'es_any', 'en': 'en_us', 'de': 'de'}.get(idioma, idioma)
+    return 'instala el paquete hunspell-' + idioma
