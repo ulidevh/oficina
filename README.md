@@ -74,10 +74,10 @@ Diferencias con Linux:
 
 | Paquete | Para qué |
 |---|---|
-| `hunspell-es` | Revisar la ortografía en español |
+| `hunspell-es` | Revisar la ortografía en español (sin él no se subraya nada; la autocorrección sí funciona) |
 | `fonts-liberation` | Ver Arial, Times New Roman y Courier New con sus medidas correctas |
 | `fonts-crosextra-carlito`, `fonts-crosextra-caladea` | Ver Calibri y Cambria con sus medidas correctas |
-| `libreoffice-writer`, `libreoffice-calc` | Exportar a PDF e imprimir documentos y hojas; abrir `.doc`, `.odt`, `.rtf`, `.xls`, `.ods` y `.csv` |
+| `libreoffice-writer`, `libreoffice-calc` | Exportar a PDF e imprimir documentos y hojas; abrir `.doc`, `.odt`, `.rtf`, `.xls` y `.ods` |
 
 Las presentaciones se exportan a PDF sin LibreOffice.
 
@@ -110,8 +110,8 @@ git pull && ./instalar.sh     # actualizar; cierra y vuelve a abrir la app
 - Columnas (una, dos o tres) para imprimir y exportar.
 - Reglas en centímetros; las marcas de la regla horizontal mueven las sangrías del párrafo.
 - Listas con 12 estilos de punto o número, y de tareas con casillas.
-- Esquema lateral con los títulos del documento.
-- Ortografía con sugerencias al hacer clic derecho.
+- Esquema lateral con los títulos del documento; empieza cerrado.
+- Ortografía con sugerencias al hacer clic derecho, corrección automática al escribir y revisión guiada con `F7` (también en hojas y presentaciones).
 - Modo «Solo ver».
 
 ### Hojas de cálculo
@@ -119,6 +119,11 @@ git pull && ./instalar.sh     # actualizar; cierra y vuelve a abrir la app
 - 135 funciones en español o en inglés. El menú «Funciones» permite buscarlas por cualquiera de los dos nombres. Incluye `BUSCARX`, `MIN.SI.CONJUNTO`, `MAX.SI.CONJUNTO`, `PERCENTIL.INC`, `TEXTOANTES`, `TEXTODESPUES`, `DIAS.LAB` y `DIA.LAB`.
 - Al escribir una fórmula en una celda o en la barra de fórmulas, aparece una ayuda con los argumentos y lo que hace la función.
 - Gráficas de barras, líneas y pastel.
+- Formato condicional: mayor, menor, entre, igual, contiene texto, duplicados y escala de color.
+- Listas desplegables con valores escritos o de un rango.
+- Buscar y reemplazar, sin tocar fórmulas ni celdas escondidas.
+- Abre CSV y exporta la hoja activa a CSV, sin LibreOffice.
+- Inserta y quita filas y columnas también en hojas con tablas, filtros, reglas y gráficas.
 - Filtros, orden, formato de tabla, unir celdas, fijar filas y columnas, varias hojas.
 - La barra ofrece accesos a rellenar celdas, ordenar filas, fijar filas y columnas y convertir fórmulas en valores. En ventanas estrechas siguen disponibles desde «Más».
 - «Insertar» añade filas arriba o abajo, columnas a la izquierda o derecha, y hojas nuevas. «Editar» agrupa cortar, copiar, pegar y borrar contenido.
@@ -133,7 +138,9 @@ git pull && ./instalar.sh     # actualizar; cierra y vuelve a abrir la app
 - Duplicar diapositivas y numerarlas.
 - Diseños, fondos y seis temas: Claro, Noche, Lavanda, Menta, Durazno y Arena.
 - Transiciones: desvanecer, empujar, barrido y cubrir.
-- Modo presentar a pantalla completa.
+- Gráficas de barras, líneas, pastel y anillo (se ven; no se editan).
+- Buscar y reemplazar en cuadros, tablas, grupos y notas.
+- Modo presentar a pantalla completa, notas del orador y vista del presentador con reloj y cronómetro.
 
 ## Guardado automático
 
@@ -141,6 +148,7 @@ Viene activado, cada **30 segundos**. Se cambia en **☰ → Guardado automátic
 
 - El tiempo cuenta desde el primer cambio sin guardar, y espera una pausa para no interrumpirte.
 - Un archivo nuevo se guarda solo a partir de la primera vez que le pones nombre.
+- Lo que no tiene nombre, o tiene el guardado automático apagado o en pausa, se copia cada 15 segundos. Si la app se cierra de golpe, al abrirla puedes recuperarlo; el original no cambia hasta que tú decidas.
 - Se detiene y te avisa si otro programa cambió el archivo, o si al guardar se perdería contenido.
 
 Al guardar, la app escribe primero en un archivo temporal y lo cambia de lugar al final. Si algo falla, el original queda intacto.
@@ -154,20 +162,21 @@ En Mac, usa `⌘` en lugar de `Ctrl`.
 | `Ctrl+O` · `Ctrl+S` · `Ctrl+Shift+S` | Abrir · Guardar · Guardar como |
 | `Ctrl+T` · `Ctrl+N` · `Ctrl+W` · `Ctrl+Q` | Pestaña nueva · Ventana nueva · Cerrar pestaña · Salir |
 | `Ctrl+Z` · `Ctrl+Shift+Z` | Deshacer · Rehacer |
-| `Ctrl+F` · `Ctrl+P` | Buscar · Imprimir |
+| `Ctrl+F` · `Ctrl+H` · `Ctrl+P` | Buscar · Buscar y reemplazar · Imprimir |
+| `F7` · `Alt+F12` (en Mac `⌘,`) | Revisar ortografía · Configuración |
 | `Ctrl+B` · `Ctrl+I` · `Ctrl+U` | Negrita · Cursiva · Subrayado |
 | `Ctrl+]` · `Ctrl+[` | Letra más grande · más chica |
 | `Ctrl++` · `Ctrl+-` · `Ctrl+0` | Acercar · Alejar · Zoom normal |
 | `F10` | Mostrar u ocultar la barra |
-| `Ctrl+H` · `Ctrl+K` | Documento: buscar y reemplazar · enlace |
+| `Ctrl+K` | Documento: enlace |
 | `Ctrl+Shift+L` · `E` · `R` · `J` | Documento: izquierda · centro · derecha · justificado |
 | `Ctrl+Shift+7` · `8` · `9` (o `Ctrl+Shift+F7` · `F8` · `F9`) | Documento: lista numerada · con puntos · de tareas |
-| `Ctrl+.` · `Ctrl+,` · `Alt+Shift+5` (o `Ctrl+Shift+X`) | Documento: superíndice · subíndice · tachado |
+| `Ctrl+.` · `Ctrl+,` · `Alt+Shift+5` (o `Ctrl+Shift+X`) | Documento: superíndice · subíndice (en Mac `⌃⌘−`) · tachado |
 | `Ctrl+Shift+V` · `Ctrl+\` | Documento: pegar sin formato · quitar formato |
 | `Ctrl+Intro` · `Ctrl+Alt+M` · `Ctrl+Alt+F` (o con `Shift`) | Documento: salto de página · comentario · nota al pie |
 | `Alt+Shift+↑` · `↓` · `Ctrl+Shift+C` | Documento: mover el párrafo · contar palabras |
 | `Ctrl+Alt+0` a `3` (o `Ctrl+Shift+F1` a `F4`) | Documento: texto normal o título 1 a 3 |
-| `F2` · `Ctrl+D` | Hoja: editar celda · rellenar hacia abajo |
+| `F2` · `Ctrl+D` · `Alt+↓` | Hoja: editar celda · rellenar hacia abajo · abrir la lista de la celda |
 | `Ctrl+Alt+Shift+↑` · `↓` · `←` · `→` | Hoja: insertar fila arriba · abajo · columna a la izquierda · a la derecha |
 | `Ctrl+Alt+Retroceso` · `Ctrl+Alt+Supr` · `Shift+F11` | Hoja: quitar fila · quitar columna · hoja nueva |
 | `Ctrl+Shift+4` · `5` · `Ctrl+Alt+,` · `.` · `Ctrl+Alt+N` | Hoja: moneda · porcentaje · menos · más decimales · más formatos de número |
@@ -182,7 +191,7 @@ En Mac, usa `⌘` en lugar de `Ctrl`.
 | `Ctrl+Alt+X` · `Ctrl+Alt+S` · `Ctrl+Alt+T` · `Ctrl+Alt+I` · `Ctrl+Alt+Shift+M` | Diapositivas: cuadro de texto · formas · tabla · imagen · comentario |
 | `Ctrl+Shift+L` · `E` · `R` · `Ctrl+Alt+O` | Diapositivas: alinear el texto · alinear y agrupar figuras |
 | `Ctrl+Alt+B` · `D` · `E` · `R` | Diapositivas: fondo · diseño · tema · transición |
-| `F5` | Presentar |
+| `F5` · `Shift+F5` · `Ctrl+Alt+N` | Presentar · vista del presentador · notas del orador |
 | `Mayús` al dibujar | Presentación: cuadrado, círculo o línea recta |
 
 ## Límites conocidos
@@ -191,7 +200,7 @@ Guarda una copia antes de editar un archivo importante o con mucho formato.
 
 - **Documentos:** los cortes de hoja son aproximados: un párrafo que no cabe pasa entero a la hoja siguiente y una tabla o imagen más alta que la hoja la alarga, así que pueden no caer donde los pone Word. Las columnas no se ven en pantalla, solo al imprimir, al exportar y en Word. Del encabezado y el pie se edita el texto; sus tablas, cuadros de texto y dibujos se muestran (las imágenes) o se conservan sin cambios. Lo que la app no sabe editar (ecuaciones, cuadros de texto) se muestra como etiqueta gris y se conserva. Las imágenes van en el renglón: el texto no las rodea (si un archivo ya lo trae así, se conserva). No se puede poner una tabla dentro de otra. No hay edición entre varias personas, control de cambios ni historial de versiones.
 - **Hojas:** no se conservan formas, minigráficos, segmentaciones ni controles. La app avisa antes de guardar. No ejecuta macros.
-- **Presentaciones:** no se han verificado en PowerPoint. No reproduce animaciones, audio ni video. Las gráficas se ven como un recuadro. El PDF lleva cada diapositiva como imagen, así que su texto no se puede seleccionar.
+- **Presentaciones:** no se han verificado en PowerPoint. No reproduce animaciones, audio ni video. Las gráficas de área, dispersión, radar y combinadas se ven como un recuadro.
 - **Letras:** Arial, Times New Roman y Courier New se muestran con las Liberation, y Calibri y Cambria con Carlito y Caladea, si no están instaladas. El archivo conserva el nombre original. Word cambia el nombre de algunas letras incrustadas incompletas; esas no se reconocen.
 
 ## Dónde guarda sus datos
@@ -201,6 +210,7 @@ Guarda una copia antes de editar un archivo importante o con mucho formato.
 | `~/.local/share/oficina/app` | La app (en Mac, `~/Applications/Oficina.app`) |
 | `~/.local/share/oficina/ajustes.json` | Barra visible, guardado automático y apariencia |
 | `~/.local/share/oficina/recientes.json` | Archivos recientes |
+| `~/.local/share/oficina/borradores/` | Copias de respaldo de lo que no se ha guardado |
 
 La app no se conecta a internet ni envía datos. Solo abre el navegador si haces clic en un enlace.
 
@@ -226,6 +236,12 @@ python3 oficina.py [archivo]
 | `hoja.py` · `libro.py` | Hojas: interfaz · lectura y escritura |
 | `formulas.py` · `graficas.py` | Cálculo de fórmulas · gráficas |
 | `diapositivas.py` · `laminas.py` | Presentaciones: interfaz y dibujo · temas, transiciones, comentarios y diseños |
+| `estructura.py` · `reglas.py` | Mover filas y columnas · formato condicional y listas |
+| `dialogos_hoja.py` · `csv_oficina.py` | Diálogos de la hoja · leer y escribir CSV |
+| `graficas_dia.py` · `pdf.py` · `buscar_dia.py` | Presentaciones: gráficas · PDF · buscar y reemplazar |
+| `orador.py` · `presentador.py` | Notas del orador · vista del presentador |
+| `borradores.py` · `guardado.py` · `elegir.py` | Recuperar lo no guardado · hojas grandes en otro hilo · elegir archivos |
+| `correccion.py` · `revisor.py` | Autocorrección · revisión ortográfica guiada |
 | `sistema.py` | Lo que cambia entre Linux y macOS |
 | `regla.py` · `ortografia.py` | Reglas en centímetros · revisión ortográfica |
 | `herramientas/` | Regenerar los íconos y las capturas de este README |
