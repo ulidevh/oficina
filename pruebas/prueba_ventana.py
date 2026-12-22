@@ -717,6 +717,14 @@ def ajenas(v):
     elegido = []
     g = os.path.join(tmp, 'salida.ods')
     v._elegir = lambda n, e, al, p: (elegido.append((n, e)), al(g))
+    for b, dice, n in ((p.barra_f.p['mas'], 'Exportar el libro a .ods…', 'j-menu-mas'), (next(w for w in hijos(v) if isinstance(w, Gtk.MenuButton) and w.get_primary()), 'Exportar libro a .ods…', 'j-menu')):
+        b.popup()
+        yield
+        yield
+        assert dice in [w.get_label() for w in hijos(b.get_popover()) if isinstance(w, Gtk.Label)], n
+        captura(b.get_popover(), n)
+        b.popdown()
+        yield
     v.activate_action('hoja.ods', None)
     assert elegido == [('cuentas.ods', '.ods')] and avisos == ['Se exportó el libro a «salida.ods»'] and p.ruta is None and p.modificado, avisos
     avisos.clear()
