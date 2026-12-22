@@ -5,7 +5,11 @@ from comun import *
 from gi.repository import Gio, GLib, Pango
 import formulas as F
 import ayuda_formulas as A
+import estructura as E
 import graficas as G
+import reglas as Q
+import dialogos_hoja as DH
+import csv_oficina
 from openpyxl.comments import Comment
 from libro import MAXC, MAXF, Libro, MergedCell, NoSePuede, copy, letra, num_col, openpyxl
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -123,19 +127,21 @@ class Rejilla(Gtk.Widget, Gtk.Scrollable):
         """(layout, ancho, alto, color, alineación, fondo) de una celda, con memoria."""
         k = (f, c)
         if k in s.memo: return s.memo[k]
-        x = s.h._cells.get(k); r = None
+        x = s.h._cells.get(k); r = None; regla = s.l.formato_de(s.h, f, c) or {}
+        if x is None and regla.get('fondo'): r = (None, 0, 0, None, 'left', regla['fondo'], None, None, None, 0, False)
         if x is not None and not isinstance(x, MergedCell):
             t = s.l.texto(s.h, f, c); fon = s.l.color(x.fill.fgColor) if x.has_style and x.fill.patternType not in (None, 'none') else None
+            fon = regla.get('fondo') or fon
             v, err, aqui = s.l.valor(s.h, f, c); l = w = h = col = None; al = 'left'
             if t:
                 d = s.get_pango_context().get_font_description().copy(); q = x.font
                 d.set_size(int((q.sz or 11) * s.pag.escala * Pango.SCALE))
                 if (fam := familia(q.name, s.pag.familias)): d.set_family(fam)
-                if q.b: d.set_weight(Pango.Weight.BOLD)
-                if q.i or not aqui: d.set_style(Pango.Style.ITALIC)
+                if regla.get('b', q.b): d.set_weight(Pango.Weight.BOLD)
+                if regla.get('i', q.i) or not aqui: d.set_style(Pango.Style.ITALIC)
                 l = s.create_pango_layout(t if len(t) < 2000 else t[:2000]); l.set_font_description(d); at = Pango.AttrList()
-                if q.u: at.insert(Pango.attr_underline_new(Pango.Underline.SINGLE))
-                if q.strike: at.insert(Pango.attr_strikethrough_new(True))
+                if regla.get('u', q.u): at.insert(Pango.attr_underline_new(Pango.Underline.SINGLE))
+                if regla.get('strike', q.strike): at.insert(Pango.attr_strikethrough_new(True))
                 num = isinstance(v, (int, float)) and not isinstance(v, bool) or not isinstance(v, (str, bool, type(None)))
                 if num: at.insert(Pango.attr_font_features_new('tnum'))
                 l.set_attributes(at); a = x.alignment; al = a.horizontal if a.horizontal not in (None, 'general') else 'center' if isinstance(v, bool) or err else 'right' if num else 'left'
@@ -151,6 +157,7 @@ class Rejilla(Gtk.Widget, Gtk.Scrollable):
                             if w <= cw + 4: break
                     if w > cw + 4: l.set_text('#' * max(int(cw / 9), 1), -1); w, h = l.get_pixel_size()
                 col = s.l.color(q.color); col = None if col in ('000000', 'FFFFFF') and not fon else col
+                col = regla.get('color') or col
                 col = rgba(col, not fon) if col else rgba('241F31') if fon else None
                 if err: col = rgba('C01C28', True)
             b = x.border; borde = [(l_, rgba(s.l.color(l_.color) or '000000') if s.l.color(l_.color) not in (None, '000000') else None) if l_ is not None and l_.style else None for l_ in (b.top, b.right, b.bottom, b.left)] if x.has_style else None
@@ -203,6 +210,13 @@ class Rejilla(Gtk.Widget, Gtk.Scrollable):
         if s.ed.get_visible(): s.snapshot_child(s.ed, sn)
 
     def boton_filtro(s, f, c): x, y, w, h = s.x(c), s.y(f), s.C.tam(c), s.F.tam(f); return x + w - 21, y + max((h - 17) / 2, 0), 17, 17
+
+    def boton_lista(s):
+        """Zona de la flecha de la lista desplegable de la celda activa, o None."""
+        d = Q.lista_en(s.h, *s.act)
+        if d is None or d.showDropDown: return None
+        x, y, w, h = s.rect(*s.act); n = min(17, w, h)
+        return x + w - n - 2, y + h - n - max((min(h, 28) - n) / 2, 0), n, n
 
     def caja_de(s, o):
         a = o.anchor
@@ -294,6 +308,16 @@ class Rejilla(Gtk.Widget, Gtk.Scrollable):
             k = ac.copy(); k.alpha = .12; sn.append_color(k, R(x, y, w, h))
         r = Gsk.RoundedRect(); r.init_from_rect(R(x - 1, y - 1, w + 1, h + 1), 0); k = ac.copy(); k.alpha = 1 if s.has_focus() or s.ed.get_visible() else .6; sn.append_border(r, [2] * 4, [k] * 4)
         if (a, b) != (c, d): ax, ay, aw, ah = s.rect(*s.act); r.init_from_rect(R(ax, ay, aw - 1, ah - 1), 0); sn.append_border(r, [1] * 4, [k] * 4)
+        z = s.boton_lista() if s.act[0] in fs and s.act[1] in cs else None
+        if z:
+            r.init_from_rect(R(*z), 4); sn.push_rounded_clip(r); sn.append_color(ac, R(*z)); sn.pop()
+            mx, my = z[0] + z[2] / 2, z[1] + z[3] / 2
+            t = Gsk.PathBuilder.new()
+            t.move_to(mx - 4, my - 2)
+            t.line_to(mx + 4, my - 2)
+            t.line_to(mx, my + 3)
+            t.close()
+            sn.append_fill(t.to_path(), Gsk.FillRule.WINDING, rgba('FFFFFF'))
         sn.append_color(base, R(x + w - 4, y + h - 4, 8, 8)); sn.append_color(k, R(x + w - 3, y + h - 3, 6, 6))
         if s.arrastre and s.arrastre[0] == 'llenar' and s.arrastre[1]:
             a, b, c, d = s.arrastre[1]; r.init_from_rect(R(s.x(b) - 1, s.y(a) - 1, s.C.pos(d + 1) - s.C.pos(b) + 1, s.F.pos(c + 1) - s.F.pos(a) + 1), 0); k.alpha = .5; sn.append_border(r, [1] * 4, [k] * 4)
@@ -345,7 +369,7 @@ class Rejilla(Gtk.Widget, Gtk.Scrollable):
 
     def _tecla(s, ctl, k, cod, m):
         C, S = bool(m & MANDO), bool(m & Gdk.ModifierType.SHIFT_MASK); n = Gdk.keyval_name(k) or ''; n = n.replace('KP_', '')
-        if m & Gdk.ModifierType.ALT_MASK: return False
+        if m & Gdk.ModifierType.ALT_MASK: return n == 'Down' and not C and not S and s.pag.elegir_de_lista()
         if n == 'Escape' and (s.graf or s.brocha): s.graf = s.brocha = None; s.queue_draw(); s.pag.sincronizar(); return True
         if s.graf and n in ('Delete', 'BackSpace'): s.pag.quitar_grafica(); return True
         if s.graf and not n.startswith(('Control', 'Shift', 'Alt', 'Super', 'Meta')) and not C: s.graf = None
@@ -439,6 +463,8 @@ class Rejilla(Gtk.Widget, Gtk.Scrollable):
         if x > s.mf and y > s.mc and s._pide_ref():
             s.ref = (s.ed.get_text(), s.ed.get_position(), (f, c)); s.arrastre = ('ref', None); s._pon_ref(f, c); return
         if not s.terminar(): return
+        p = s.boton_lista() if x > s.mf and y > s.mc else None
+        if p and p[0] <= x <= p[0] + p[2] and p[1] <= y <= p[1] + p[3]: s.arrastre = None; s.grab_focus(); s.pag.elegir_de_lista(); return
         g_, esq = s.graf_en(x, y); s.graf = g_; s.queue_draw()
         if g_: s.grab_focus(); s.arrastre = ('graf', None, s.caja_de(g_), esq); return
         if b is None and x > s.mf and y > s.mc and g.get_current_event_state() & MANDO:
@@ -519,6 +545,7 @@ class Rejilla(Gtk.Widget, Gtk.Scrollable):
         if p - a < 100000:
             for l, k in (('Insertar fila', 'masfila'), ('Quitar fila' + ('s' if p > a else ''), 'quitafila')): e.append(l, 'hoja.' + k)
         for l, k in (('Ordenar A → Z', 'az'), ('Ordenar Z → A', 'za'), ('Unir o separar celdas', 'unir'), ('Fijar hasta aquí', 'fijar')): u.append(l, 'hoja.' + k)
+        for l, k in (('Formato condicional…', 'reglas'), ('Lista desplegable…', 'lista')): u.append(l, 'hoja.' + k)
         for z in (t, e, u): m.append_section(None, z)
         p = Gtk.PopoverMenu.new_from_model(m); p.set_parent(s.pag.scroll); p.set_has_arrow(False); p.set_halign(Gtk.Align.START); r = Gdk.Rectangle(); r.x, r.y, r.width, r.height = int(x), int(y), 1, 1; p.set_pointing_to(r)
         p.connect('closed', lambda p: GLib.idle_add(lambda: p.unparent() and False)); p.popup()
@@ -529,7 +556,7 @@ class Hoja(Pagina):
     copiado = None                        # (texto, estados, rango, referencia débil al libro, cortado)
 
     def __init__(s, ruta=None):
-        super().__init__(); s.l = Libro(ruta); s.h = s.l.w.active if s.l.w.active in s.l.w.worksheets and s.l.w.active.sheet_state == 'visible' else s.l.w.worksheets[0]
+        super().__init__(); s.busca_op = {'mayus': False, 'palabra': False}; s.cuantos = None; s._indice = None; s.l = Libro(ruta); s.h = s.l.w.active if s.l.w.active in s.l.w.worksheets and s.l.w.active.sheet_state == 'visible' else s.l.w.worksheets[0]
         s.ref = Gtk.Text(text='A1', width_chars=9, max_width_chars=9, tooltip_text='Celda; escribe otra y Enter para ir'); s.ref.add_css_class('numeric'); s.ref.add_css_class('nombre-celda'); s.ref.update_property([Gtk.AccessibleProperty.LABEL], ['Celda']); s.ref.connect('activate', lambda e: s.ir_a(e.get_text()))
         s.barra = Gtk.Text(hexpand=True, placeholder_text='Escribe un dato o una fórmula, p. ej. =SUMA(A1:A5)'); s.barra.update_property([Gtk.AccessibleProperty.LABEL], ['Contenido de la celda'])
         s.barra.connect('activate', lambda e: s._de_barra(1)); k = Gtk.EventControllerKey(); k.connect('key-pressed', s._tecla_barra); s.barra.add_controller(k)
@@ -554,9 +581,11 @@ class Hoja(Pagina):
                      'masfila-abajo': lambda: s.filas('f', 1, despues=True), 'mascol-der': lambda: s.filas('c', 1, despues=True), 'hoja-nueva': s.hoja_nueva, 'filtro': s.filtro, 'ajustar': s.envolver,
                      'suma': lambda: s.funcion('SUMA'), 'funcion': s.buscar_funcion, 'moneda': lambda: s.formato_num('"$"#,##0.00'), 'porcentaje': lambda: s.formato_num('0%'), 'menosd': lambda: s.decimales(-1), 'masd': lambda: s.decimales(1),
                      'bordes': lambda: s.borde('todos'), 'sinbordes': lambda: s.borde(None), 'valores': s.convertir_en_valores, 'grafica': lambda: s.insertar_grafica('barras'),
-                     'comentar': lambda: GLib.timeout_add(150, lambda: s.comentar() and False), 'enlace': lambda: s.pedir_enlace(), 'limpiar': s.limpiar_formato}.items():
+                     'comentar': lambda: GLib.timeout_add(150, lambda: s.comentar() and False), 'enlace': lambda: s.pedir_enlace(), 'limpiar': s.limpiar_formato,
+                     'reglas': s.ver_reglas, 'quitareglas': s.quitar_reglas, 'lista': s.crear_lista,
+                     'quitalista': s.quitar_lista, 'elegir': s.elegir_de_lista, 'csv': s.exportar_csv}.items():
             a = Gio.SimpleAction.new(n, None); a.connect('activate', lambda *_, f=f: (f(), s.sincronizar())); g.add_action(a)
-        for n, f in {'alinear': s.alinear, 'menu': s.abrir_menu}.items():
+        for n, f in {'alinear': s.alinear, 'menu': s.abrir_menu, 'regla': s.nueva_regla}.items():
             a = Gio.SimpleAction.new(n, GLib.VariantType('s')); a.connect('activate', lambda _, v, f=f: (f(v.get_string()), s.sincronizar())); g.add_action(a)
         s.insert_action_group('hoja', g); s._pestanas(); s.con_barra(cuerpo, tarjeta=s._tarjeta); s.seleccion()
 
@@ -666,14 +695,8 @@ class Hoja(Pagina):
         p.set_child(caja(e, x)); p.connect('closed', lambda p: GLib.idle_add(lambda: p.unparent() and False)); p.popup()
 
     def renombrar(s, h, t):
-        v = h.title; com = "'" + t.replace("'", "''") + "'!"
-        for w in s.l.w.worksheets:
-            for x in w._cells.values():
-                if x.data_type == 'f' and isinstance(x._value, str):
-                    try: fs = F.fichas(x._value[1:])
-                    except F.NoSoportada: continue
-                    if any(k == 'ref' and (F.partir_ref(y)[1] or '').lower() == v.lower() for k, y in fs): x._value = '=' + ''.join(com + F.partir_ref(y)[2] if k == 'ref' and (F.partir_ref(y)[1] or '').lower() == v.lower() else y for k, y in fs)
-        h.title = t; s.l.viejos = {(t, *k[1:]) if k[0] == v else k: x for k, x in s.l.viejos.items()}; s.l.hechos.clear(); s.l.deshechos.clear(); s.cambiado(); s._pestanas()
+        E.renombrar(s.l, h, t)
+        s.l.hechos.clear(); s.l.deshechos.clear(); s.cambiado(); s._pestanas()
 
     def quitar_hoja(s, h):
         s.l.w.remove(h); s.l.hechos.clear(); s.l.deshechos.clear(); s.l.recalcular(); s.modificado = True
@@ -691,7 +714,16 @@ class Hoja(Pagina):
         s.modificado = True; return True
 
     def escribir(s, k, t):
-        ok = s.intentar(lambda: s.l.cambio(s.h, [k], lambda: s.l.poner(s.h, *k, t))); d = s.h.column_dimensions
+        aviso = []
+
+        def poner():
+            s.l.poner(s.h, *k, t)
+            if not t or Q.lista_en(s.h, *k) is None: return
+            s.l.m.limpiar(); q = Q.rechazo(s.l, s.h, *k)
+            if q and q[1]: raise NoSePuede(q[0])
+            if q: aviso.append(q[0])
+        ok = s.intentar(lambda: s.l.cambio(s.h, [k], poner)); d = s.h.column_dimensions
+        if ok and aviso: s.avisar(aviso[0])
         if ok and (letra(k[1]) not in d or not d[letra(k[1])].width or d[letra(k[1])].width == 13):      # como Excel: ensancha para números y fechas
             z = s.r._trazo(*k)
             if z and z[0] and z[0].get_text().startswith('#') and not s.l.valor(s.h, *k)[1]:
@@ -848,16 +880,63 @@ class Hoja(Pagina):
         if a in ('mas', 'menos'): s.tam(1 if a == 'mas' else -1); return True
         return False
 
+    def _hallazgos(s, t):
+        """Celdas donde está el texto, en orden: en lo que se ve, en el dato guardado o en la fórmula."""
+        if s._indice is None or s._indice[0] != (s.h, s.l.rev):
+            l, h, textos = s.l, s.h, {}
+            for k, x in h._cells.items():
+                v = x.value
+                if v is None: continue
+                if x.data_type == 's' and isinstance(v, str): textos[k] = v
+                else:
+                    a, b = l.texto(h, *k), str(v)
+                    textos[k] = a if a == b else a + '\0' + b
+                    if x.data_type == 'f': textos[k] += '\0' + l.editable(h, *k)
+            orden = sorted(textos)
+            s._indice = (h, l.rev), orden, [textos[k] for k in orden]
+        p = s._patron(t).search
+        return [k for k, x in zip(s._indice[1], s._indice[2]) if p(x)]
+
+    def _patron(s, t):
+        e = re.escape(t)
+        return re.compile(r'(?<!\w)%s(?!\w)' % e if s.busca_op['palabra'] else e, 0 if s.busca_op['mayus'] else re.I)
+
+    def limpiar_busqueda(s): s._indice = None
+
     def buscar(s, t, d=1):
+        s.cuantos = (0, 0)
         if not t: return None
-        t = t.lower(); ks = sorted(k for k, x in s.h._cells.items() if x.value is not None and not isinstance(x, MergedCell)); n = len(ks)
+        ks = s._hallazgos(t); n = len(ks)
         if not n: return False
         i = bisect.bisect_left(ks, s.r.act) if d <= 0 else bisect.bisect_right(ks, s.r.act)
         if d < 0: i -= 1
-        for j in range(n):
-            k = ks[(i + j * (d or 1)) % n]
-            if t in s.l.texto(s.h, *k).lower() or t in str(s.h._cells[k].value).lower(): s.r.ir(*k); return True
-        return False
+        i %= n; s.cuantos = (i + 1, n); s.r.ir(*ks[i]); return True
+
+    def reemplazar(s, t, nuevo, todo=False):
+        """Cambia la celda hallada que está elegida y pasa a la siguiente, o todas. Devuelve cuántas celdas cambió.
+
+        Las fórmulas y las celdas escondidas no cambian; se avisa cuántas quedaron igual (ver Libro.reemplazar)."""
+        if not t or not s.confirmar(): return 0
+        ks = s._hallazgos(t)
+        if not todo: ks = [k for k in ks if k == s.r.act]
+        r = [0, {}]
+
+        def cambiar(): r[:] = s.l.reemplazar(s.h, ks, s._patron(t), nuevo)
+        if ks:
+            antes = s.modificado
+            bien = s.intentar(cambiar)
+            if not r[0]: s.modificado = antes
+            q = {k: v for k, v in r[1].items() if v}
+            if bien and q:
+                if todo:
+                    partes = {'fórmula': 'con fórmula', 'escondida': 'escondidas', 'formato': 'donde solo está en el formato'}
+                    s.avisar('Sin cambiar: ' + ', '.join('%d %s' % (v, partes[k]) for k, v in q.items()))
+                else:
+                    s.avisar({'fórmula': 'Es una fórmula: cámbiala en la celda',
+                              'escondida': 'La celda está escondida: muéstrala para cambiarla',
+                              'formato': 'Eso es parte del formato, no del dato'}[next(iter(q))])
+        if not todo: s.buscar(t, 1 if ks else 0)
+        return r[0]
 
     def _celda(s): return s.h._cells.get(s.r.act)
 
@@ -900,6 +979,42 @@ class Hoja(Pagina):
         vacio = copy.copy(openpyxl.styles.cell_style.StyleArray())
         def f(x): e = m[(x.row - a) % len(m)][(x.column - b) % len(m[0])]; x._style = copy.copy(e if e is not None else vacio)
         s.con_estilo(f)
+
+    # ----- formato condicional, listas y CSV -----
+    def nueva_regla(s, tipo): s.d_regla = DH.regla(s, tipo)
+    def ver_reglas(s): s.d_reglas = DH.reglas(s)
+
+    def quitar_reglas(s):
+        if Q.limpiar(s.l, s.h, s.r.sel): s.cambiado()
+        else: s.avisar('Las celdas elegidas no tienen formato condicional')
+
+    def crear_lista(s): s.d_lista = DH.lista(s)
+
+    def quitar_lista(s):
+        if Q.quitar_lista(s.l, s.h, s.r.sel): s.cambiado()
+        else: s.avisar('Las celdas elegidas no tienen lista')
+
+    def elegir_de_lista(s):
+        """Muestra las opciones de la celda activa (Alt+↓ o su flecha)."""
+        k = s.r.act
+        if Q.lista_en(s.h, *k) is None: s.avisar('Esta celda no tiene lista desplegable'); return True
+        ops = Q.opciones(s.l, s.h, *k)
+        if not ops: s.avisar('La lista está vacía' if ops == [] else 'Esta lista no se puede calcular aquí; escribe el valor'); return True
+        s.r.ver(*k); s.p_lista = DH.elegir(s, ops, s.r.rect(*k), lambda t, v: s.poner_de_lista(k, t, v)); return True
+
+    def poner_de_lista(s, k, t, v):
+        if isinstance(v, str): return s.escribir(k, t if Q.lista_en(s.h, *k).formula1[:1] == '"' and not re.match(r'0\d', t) else "'" + t)
+
+        def f():
+            x = s.h.cell(*k); n = x.number_format; x.value = v
+            if n != 'General' and F.es_fecha(n) == F.es_fecha(x.number_format): x.number_format = n
+        s.intentar(lambda: s.l.cambio(s.h, [k], f))
+
+    def exportar_csv(s): s.get_root().exportar_csv()
+
+    def a_csv(s, ruta):
+        """Guarda la hoja activa como CSV. Devuelve cuántas fórmulas no se pudieron calcular."""
+        r = []; guardar_atomico(ruta, lambda x: r.append(csv_oficina.escribir(s.h, x, valor=lambda f, c: s.l.valor(s.h, f, c)[0]))); return r[0]
 
     # ----- enlace y comentario -----
     def enlace(s, url):
@@ -1117,12 +1232,19 @@ class Hoja(Pagina):
         B('valores', 'oficina-n123-symbolic', 'Convertir fórmulas en valores', s.convertir_en_valores)
         quitar = [('Quitar filas', lambda: s.filas('f', -1)), ('Quitar columnas', lambda: s.filas('c', -1))]
         b.menu('quitar', 'Quitar filas o columnas', lambda c: opciones(quitar, None, lambda f: f(), c), 'oficina-quitar-symbolic').set_always_show_arrow(False)
+        luego = lambda f: GLib.idle_add(lambda: f() and False)               # deja cerrar el menú antes de abrir otra cosa
+        condicional = [(n + '…', lambda k=k: s.nueva_regla(k)) for k, n in Q.TIPOS]
+        condicional += [('Ver y cambiar reglas…', s.ver_reglas), ('Quitar de lo elegido', s.quitar_reglas)]
+        b.menu('reglas', 'Formato condicional', lambda c: opciones(condicional, None, luego, c, 400), 'oficina-paleta-symbolic').set_always_show_arrow(False)
+        desplegable = [('Elegir de la lista (Alt+↓)', s.elegir_de_lista), ('Crear o cambiar lista…', s.crear_lista), ('Quitar lista', s.quitar_lista)]
+        b.menu('lista', 'Lista desplegable', lambda c: opciones(desplegable, None, luego, c), 'oficina-casillas-symbolic').set_always_show_arrow(False)
+        en_mas = [('Formato condicional…', s.ver_reglas), ('Quitar formato condicional', s.quitar_reglas), *desplegable, ('Exportar esta hoja a CSV…', s.exportar_csv)]
         b.menu('mas', 'Más', lambda c: opciones([('Fijar hasta esta celda', s.fijar), ('Dar formato de tabla', s.como_tabla), ('Unir o separar celdas', s.unir), ('Ajustar texto a la celda', s.envolver), ('Quitar formato', s.limpiar_formato), ('Poner enlace…', lambda: s.pedir_enlace()), ('Comentario…', lambda: GLib.timeout_add(150, lambda: s.comentar() and False)), ('Imprimir…', lambda: s.activate_action('win.imprimir', None)),
                ('Tachado', lambda: s.alternar('strike')), ('Todos los bordes', lambda: s.borde('todos')), ('Menos decimales', lambda: s.decimales(-1)), ('Más decimales', lambda: s.decimales(1)), ('Centrar en vertical', lambda: s.vertical('center')), ('Inclinar texto', lambda: s.girar(45)), *ordenar,
                ('Buscar función…', s.buscar_funcion), *rellenar, ('Convertir fórmulas en valores', s.convertir_en_valores),
-               *insertar, *quitar, *editar], None, lambda f: f(), c), 'oficina-puntos-symbolic').set_always_show_arrow(False)
+               *[(n, lambda f=f: luego(f)) for n, f in en_mas], *insertar, *quitar, *editar], None, lambda f: f(), c), 'oficina-puntos-symbolic').set_always_show_arrow(False)
         B('plegar', 'oficina-plegar-symbolic', 'Ocultar la barra (F10)', lambda: s.activate_action('win.formato', None))
-        b.adaptar('u', 'girar', 'ajustar', 'tabla', 'unir', 'vert', 'strike', 'menosd', 'masd', 'imprimir', 'buscar', 'nota', 'enlace', 'letra', 'borde', 'brocha', 'zoom', 'num', 'menos', 'mast', 'por', 'peso', 'valores', 'quitar', 'fijar', 'ordenar', 'rellenar', 'filtro', 'grafica', 'sigma', 'editar', 'insertar')
+        b.adaptar('u', 'girar', 'ajustar', 'tabla', 'unir', 'vert', 'strike', 'menosd', 'masd', 'imprimir', 'buscar', 'nota', 'enlace', 'letra', 'borde', 'brocha', 'zoom', 'num', 'menos', 'mast', 'por', 'peso', 'valores', 'quitar', 'fijar', 'lista', 'reglas', 'ordenar', 'rellenar', 'filtro', 'grafica', 'sigma', 'editar', 'insertar')
         for control in b.p.values():
             control.set_hexpand(True)
 

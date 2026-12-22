@@ -10,7 +10,7 @@ ID = 'io.github.ulidevh.Oficina'
 VERSION = '0.1'
 PROYECTO = 'https://github.com/ulidevh/oficina'
 DATOS = os.path.join(GLib.get_user_data_dir(), 'oficina')
-OTROS = {'.doc': 'docx', '.odt': 'docx', '.rtf': 'docx', '.xls': 'xlsx', '.ods': 'xlsx', '.csv': 'xlsx'}
+OTROS = {'.doc': 'docx', '.odt': 'docx', '.rtf': 'docx', '.xls': 'xlsx', '.ods': 'xlsx'}
 MODO_INTERFAZ = {
     'sistema': ('Del sistema', Adw.ColorScheme.DEFAULT),
     'claro': ('Claro', Adw.ColorScheme.FORCE_LIGHT),
@@ -121,6 +121,9 @@ class Ventana(Adw.ApplicationWindow):
         s.fb = Gtk.ToggleButton(label='Aa', tooltip_text='Mostrar u ocultar la barra de formato (F10)', visible=False, active=app.ajustes().get('barra', True), focus_on_click=False); s.fb.add_css_class('flat'); s.fb.connect('toggled', lambda *_: s._ver_barra())
         m = Gio.Menu(); a, b, c, d = (Gio.Menu() for _ in range(4))
         a.append('Guardar', 'win.guardar'); a.append('Guardar como…', 'win.guardar-como'); a.append('Guardado automático…', 'win.autoguardado'); a.append('Exportar a PDF…', 'win.pdf'); a.append('Imprimir…', 'win.imprimir')
+        x = Gio.MenuItem.new('Exportar hoja a CSV…', 'hoja.csv')
+        x.set_attribute_value('hidden-when', GLib.Variant('s', 'action-missing'))          # solo sale en hojas
+        a.insert_item(4, x)
         b.append('Buscar…', 'win.buscar'); b.append('Presentar', 'win.presentar'); b.append('Acercar', 'win.acercar'); b.append('Alejar', 'win.alejar')
         c.append('Configuración…', 'win.configuracion')
         d.append('Atajos de teclado', 'win.atajos'); d.append('Acerca de Oficina', 'win.acerca')
@@ -195,7 +198,7 @@ class Ventana(Adw.ApplicationWindow):
     # ----- abrir -----
     def abrir(s):
         carpeta = os.path.dirname(s.pag.ruta) if s.pag and s.pag.ruta else None
-        elegir.abrir(s, 'Abrir', ('Documentos, hojas y presentaciones', ['docx', 'xlsx', 'xlsm', 'pptx', *(x[1:] for x in OTROS)]),
+        elegir.abrir(s, 'Abrir', ('Documentos, hojas y presentaciones', ['docx', 'xlsx', 'xlsm', 'pptx', 'csv', *(x[1:] for x in OTROS)]),
                      lambda rutas: [s.abrir_ruta(r) for r in rutas], carpeta, varios=True)
 
     def abrir_ruta(s, ruta):
@@ -205,6 +208,7 @@ class Ventana(Adw.ApplicationWindow):
             for t in (w.paginas() if isinstance(w, Ventana) else []):
                 if t.get_child().ruta and os.path.realpath(t.get_child().ruta) == os.path.realpath(ruta): w.tabs.set_selected_page(t); w.present(); return
         if ext in OTROS: return s._convertir(ruta, OTROS[ext])
+        if ext == '.csv': return s._abrir_csv(ruta)
         try: p = crear(ext, ruta)
         except ValueError as e: return s.avisar(str(e) if 'No sé' in str(e) else 'No se pudo abrir «%s»: el archivo está dañado o tiene contraseña' % os.path.basename(ruta))
         except FileNotFoundError: return s.avisar('Ya no existe «%s»' % os.path.basename(ruta))
@@ -218,6 +222,41 @@ class Ventana(Adw.ApplicationWindow):
         como = 'Instálalo desde libreoffice.org en Aplicaciones.' if MAC else 'En Debian: sudo apt install libreoffice-writer libreoffice-calc'
         s._preguntar('Falta LibreOffice', 'Oficina lo usa para pasar documentos y hojas a PDF y a otros formatos.\n\n' + como, [], lambda r: None)
         return True
+
+    def _abrir_csv(s, ruta):
+        """El CSV se abre como hoja nueva sin ruta: guardar pregunta dónde y no pisa el original."""
+        import csv_oficina
+        nombre = os.path.basename(ruta)
+        try:
+            libro = csv_oficina.leer(ruta)
+            p = crear('.xlsx', libro)
+        except FileNotFoundError: return s.avisar('Ya no existe «%s»' % nombre)
+        except PermissionError: return s.avisar('No tienes permiso para abrir «%s»' % nombre)
+        except ValueError as e: return s.avisar(str(e))
+        except Exception:
+            traceback.print_exc()
+            return s.avisar('No se pudo abrir «%s»' % nombre)
+        s.agregar(p, None, os.path.splitext(nombre)[0] + '.xlsx')
+        p.modificado = True
+        for t in libro.avisos: s.avisar(t)
+
+    def exportar_csv(s):
+        """Guarda la hoja activa como CSV; avisa que las demás no van."""
+        p = s.pag
+        p.confirmar()
+        hojas = len(p.l.w.worksheets)
+
+        def escribir(destino):
+            try: faltan = p.a_csv(destino)
+            except ValueError as e: return s.avisar(str(e))
+            except OSError as e: return s.avisar('No se pudo guardar: ' + (e.strerror or str(e)))
+            s.avisar('Se guardó solo la hoja «%s» en «%s»' % (p.h.title, os.path.basename(destino)) + (' (%d fórmulas sin resultado)' % faltan if faltan else ''))
+
+        def elegir(r='si'):
+            b = os.path.splitext(s._nombre(p))[0]
+            if r == 'si': s._elegir(b + (' - ' + p.h.title if hojas > 1 else '') + '.csv', '.csv', escribir, p)
+        if hojas == 1: return elegir()
+        return s._preguntar('Solo se exporta «%s»' % p.h.title, 'Un CSV guarda una sola hoja, con los valores y sin formato ni fórmulas. Para otra hoja, ábrela y exporta de nuevo.', [('si', 'Exportar…', 1)], elegir)
 
     def _lo(s, entrada, formato, al):
         """Convierte con LibreOffice en segundo plano; al(ruta_resultado o None)."""

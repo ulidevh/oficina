@@ -112,43 +112,250 @@ def limites(c):
     return f1, c1, f2, c2
 
 
-def recorrer(f, hoja_formula, hoja, eje, en, n):
-    """Ajusta referencias tras insertar (n>0) o borrar (n<0) filas ('f') o columnas ('c') de `hoja` desde `en`."""
-    try: t = fichas(f[1:])
-    except NoSoportada: return f
-    def mover(v):
-        if v < en: return v
-        return v + n if n > 0 or v >= en - n else None
-    s = ''
-    for k, x in t:
-        if k == 'ref':
-            pre, h, c = partir_ref(x)
-            if (h or hoja_formula).lower() == hoja.lower():
-                partes = c.split(':'); nuevo = []
-                for j, p in enumerate(partes):
-                    m = re.match(r'(\$?)([A-Za-z]*)(\$?)(\d*)$', p)
-                    a, col, b, fil = m.groups()
-                    if not col: a, b = '', a or b
-                    v = (int(fil) if fil else None) if eje == 'f' else (num_col(col.upper()) if col else None)
-                    if v is not None:
-                        w = mover(v)
-                        if w is None:       # la orilla borrada se encoge si el rango sobrevive
-                            w = None if len(partes) == 1 else (en if j == 0 else en - 1)
-                        v = w
-                        limite = MAXF if eje == 'f' else MAXC
-                        if v is not None and v > limite:
-                            v = limite if n > 0 and j == 1 else None
-                        if v is None or v < 1: nuevo = None; break
-                        if eje == 'f': fil = str(v)
-                        else: col = letra(v)
-                    nuevo.append(a + col + b + fil)
-                if nuevo and len(nuevo) == 2:
-                    l = [int(re.sub(r'\D', '', q) or 0) if eje == 'f' else
-                         (num_col(re.sub(r'[^A-Z]', '', q.upper())) if re.search('[A-Za-z]', q) else 0) for q in nuevo]
-                    if l[0] > l[1]: nuevo = None
-                x = pre + ':'.join(nuevo) if nuevo else '#REF!'
-        s += x
-    return '=' + s
+# Piezas de una fórmula cualquiera, aunque el motor no la sepa calcular: lo que no es una referencia pasa tal cual.
+_CELDAS = r"""(?:\$?[A-Za-z]{1,3}\$?\d{1,7}(?::\$?[A-Za-z]{1,3}\$?\d{1,7})?(?![\w(.!])
+|\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}(?![\w(.!])|\$?\d{1,7}:\$?\d{1,7}(?![\w.!]))"""
+_DENTRO = r"(?:[^\[\]']|'.|\[(?:[^\[\]']|'.)*\])*"
+PIEZA = re.compile(r"""(?P<cad>"(?:[^"]|"")*")
+|(?P<ext>\[\d+\][\w.]*!(?:%s)?)
+|(?P<tabla>(?P<nombre>[^\W\d][\w.]*)\[(?P<dentro>%s)\])
+|(?P<cor>\[%s\])
+|(?P<pre>(?:'(?:[^']|'')+'|[\w.]+(?::[\w.]+)?)!)?(?P<cel>%s)
+|(?P<otro>'(?:[^']|'')+'|[\w.\\]+)""" % (_CELDAS, _DENTRO, _DENTRO, _CELDAS), re.X)
+ESQUINA = re.compile(r'(\$?)([A-Za-z]*)(\$?)(\d*)$')
+
+
+class VariasHojas(Exception):
+    """La fórmula usa una referencia a varias hojas a la vez (Hoja1:Hoja3!A1)."""
+
+
+def _hoja_de(pre):
+    """Prefijo de una referencia ('Hoja 1'!) -> nombre de la hoja o None."""
+    if not pre: return None
+    n = pre[:-1]
+    return n[1:-1].replace("''", "'") if n[0] == "'" else n
+
+
+def _esquinas(celdas):
+    """'$A1:B$2' -> [[col fija, col, fila fija, fila], ...]; None donde abarca todo el eje."""
+    r = []
+    for p in celdas.split(':'):
+        a, col, b, fil = ESQUINA.match(p).groups()
+        if not col: a, b = '', a or b
+        r.append([a, num_col(col.upper()) if col else None, b, int(fil) if fil else None])
+    return r
+
+
+def _de_esquinas(e):
+    return ':'.join(a + (letra(c) if c else '') + b + (str(f) if f else '') for a, c, b, f in e)
+
+
+def mover_tramo(v, w, en, n, limite):
+    """Nuevo lugar del tramo v..w tras insertar (n>0) o borrar (n<0) desde `en`; None si se borra entero."""
+    alreves = v > w
+    if alreves: v, w = w, v
+    if n > 0:
+        if v >= en: v += n
+        if w >= en: w = min(w + n, limite)
+        if v > limite: return None
+    else:
+        fin = en - n                    # primero que sobrevive después de lo borrado
+        if v >= en and w < fin: return None
+        if v == 1 and w == limite: return (w, v) if alreves else (v, w)          # todo el eje sigue siendo todo el eje
+        v = v if v < en else en if v < fin else v + n
+        w = w if w < en else en - 1 if w < fin else w + n
+    return (w, v) if alreves else (v, w)
+
+
+def _mover_esquinas(e, eje, en, n, solo_fijas=False):
+    """Mueve en su lugar las esquinas de una referencia. False si la referencia se pierde."""
+    k, limite = (3, MAXF) if eje == 'f' else (1, MAXC)
+    if e[0][k] is None: return True
+    fijas = [bool(q[k - 1]) for q in e]
+    if solo_fijas and not all(fijas):
+        for q, fija in zip(e, fijas):
+            if fija:
+                r = mover_tramo(q[k], q[k], en, n, limite)
+                if r is None: return False
+                q[k] = r[0]
+        return True
+    r = mover_tramo(e[0][k], e[-1][k], en, n, limite)
+    if r is None: return False
+    e[0][k], e[-1][k] = r
+    return True
+
+
+_RARA = re.compile(r"""['"\[\\]|(?<![A-Za-z])\$?\d+:|[A-Za-z]:""")
+_SIMPLE = re.compile(r"(?<![\w.$])(\$?[A-Za-z]{1,3}\$?)(\d{1,7})(?::(\$?[A-Za-z]{1,3}\$?)(\d{1,7}))?(?![\w(.])")
+
+
+def _recorrer_simple(f, eje, en, n):
+    """Lo mismo que recorrer() para las fórmulas más comunes (solo celdas de su hoja), que en una hoja grande son miles."""
+    if eje == 'f':
+        def cambia(m):
+            a, v, b, w = m.groups()
+            v = int(v)
+            if b is None:
+                if v < en: return m[0]
+                if n < 0 and v < en - n or v + n > MAXF: return '#REF!'
+                return a + str(v + n)
+            r = mover_tramo(v, int(w), en, n, MAXF)
+            return '%s%d:%s%d' % (a, r[0], b, r[1]) if r else '#REF!'
+    else:
+        def cambia(m):
+            e = _esquinas(m[0])
+            return _de_esquinas(e) if _mover_esquinas(e, eje, en, n) else '#REF!'
+    return _SIMPLE.sub(cambia, f)
+
+
+def recorrer(f, hoja_formula, hoja, eje, en, n, solo_fijas=False, hojas=()):
+    """Ajusta referencias tras insertar (n>0) o borrar (n<0) filas ('f') o columnas ('c') de `hoja` desde `en`.
+
+    `solo_fijas` deja quietas las partes sin $ (nombres del libro). `hojas`, en orden, permite reconocer las
+    referencias a varias hojas que tocan la que cambia: no se pueden ajustar y se lanza VariasHojas."""
+    propia = (hoja_formula or '').lower() == hoja.lower()
+    if '!' not in f:
+        if not propia: return f
+        if not solo_fijas and not _RARA.search(f): return _recorrer_simple(f, eje, en, n)
+
+    def cambia(m):
+        c = m['cel']
+        if c is None: return m[0]
+        h = _hoja_de(m['pre'])
+        if h is None:
+            if not propia: return m[0]
+        elif h.lower() != hoja.lower():
+            if ':' in h and hojas:
+                t = [x.lower() for x in hojas]
+                a, b = (t.index(x.lower()) if x.lower() in t else None for x in h.split(':', 1))
+                if a is not None and b is not None and min(a, b) <= t.index(hoja.lower()) <= max(a, b): raise VariasHojas(m[0])
+            return m[0]
+        e = _esquinas(c)
+        antes = [list(q) for q in e]
+        if not _mover_esquinas(e, eje, en, n, solo_fijas): return '#REF!'
+        return m[0] if e == antes else (m['pre'] or '') + _de_esquinas(e)
+    return PIEZA.sub(cambia, f)
+
+
+def renombrar_hoja(f, viejo, nuevo):
+    """Cambia el nombre de una hoja en las referencias de una fórmula."""
+    citar = lambda t: "'" + t.replace("'", "''") + "'!"
+
+    def cambia(m):
+        h = _hoja_de(m['pre'])
+        if h is None: return m[0]
+        partes = h.split(':', 1)
+        if viejo.lower() not in [p.lower() for p in partes]: return m[0]
+        return citar(':'.join(nuevo if p.lower() == viejo.lower() else p for p in partes)) + m['cel']
+    f = PIEZA.sub(cambia, f)
+    # Nombres propios de la hoja y referencias perdidas: 'Hoja 1'!Total
+    for x in {viejo, "'" + viejo.replace("'", "''") + "'"}:
+        f = re.sub(r"(?<![\w'.\]])%s!(?=[^\W\d#]|#REF)" % re.escape(x), lambda m: m[0] if _es_cadena(f, m.start()) else citar(nuevo), f, flags=re.I)
+    return f
+
+
+def _es_cadena(f, i): return f.count('"', 0, i) % 2 == 1
+
+
+def columnas_de_tabla(dentro):
+    """Columnas que nombra lo que va entre corchetes: 'Monto', '[#This Row],[Monto]', '[A]:[C]'."""
+    p = re.findall(r"\[((?:[^\[\]']|'.)*)\]", dentro) if '[' in dentro else [dentro.lstrip('@')]
+    return [re.sub(r"'(.)", r'\1', x).strip() for x in p if x.strip() and x.strip()[0] != '#']
+
+
+def cambiar_tabla(f, tabla, quitadas=(), renombres=None, propia=False):
+    """Referencias a una tabla (Tabla1[Monto]): #REF! si se quitó la columna (o la tabla, con quitadas=None)."""
+    if '[' not in f and quitadas is not None: return f
+    quitadas = quitadas if quitadas is None else {q.lower() for q in quitadas}
+    renombres = {k.lower(): v for k, v in (renombres or {}).items()}
+
+    def cambia(m):
+        if m['tabla'] is not None and m['nombre'].lower() == tabla.lower(): dentro = m['dentro']
+        elif m['cor'] is not None and propia: dentro = m['cor'][1:-1]
+        elif m['otro'] is not None and quitadas is None and m['otro'].lower() == tabla.lower(): return '#REF!'
+        else: return m[0]
+        cols = [c.lower() for c in columnas_de_tabla(dentro)]
+        if quitadas is None or any(c in quitadas for c in cols): return '#REF!'
+        if not any(c in renombres for c in cols): return m[0]
+
+        def uno(x):
+            limpio = re.sub(r"'(.)", r'\1', x).strip().lower()
+            return re.sub(r"(['\[\]#])", r"'\1", renombres[limpio]) if limpio in renombres else x
+        if '[' in dentro: dentro = re.sub(r"\[((?:[^\[\]']|'.)*)\]", lambda q: '[' + uno(q[1]) + ']', dentro)
+        else: dentro = '@' * dentro.startswith('@') + uno(dentro.lstrip('@'))
+        return (m['nombre'] or '') + '[' + dentro + ']'
+    return PIEZA.sub(cambia, f)
+
+
+class Plantilla:
+    """Fórmula de una regla o validación: las partes sin $ se guardan como distancia a la celda donde se aplica."""
+
+    def __init__(s, f, fila, col):
+        s.piezas, i = [], 0
+        for m in PIEZA.finditer(f):
+            if m['cel'] is None: continue
+            s.piezas.append(f[i:m.start()])
+            e = _esquinas(m['cel'])
+            for q in e:
+                if q[1] and not q[0]: q[1] = s._cerca(q[1] - col, MAXC)
+                if q[3] and not q[2]: q[3] = s._cerca(q[3] - fila, MAXF)
+            s.piezas.append((m['pre'] or '', e))
+            i = m.end()
+        s.piezas.append(f[i:])
+
+    @staticmethod
+    def _cerca(d, limite):
+        """Excel da la vuelta a la hoja: una distancia enorme es en realidad hacia atrás."""
+        return d - limite if d > limite // 2 else d + limite if d < -(limite // 2) else d
+
+    def refs(s): return [p for p in s.piezas if not isinstance(p, str)]
+
+    def texto(s, fila, col):
+        r = ''
+        for p in s.piezas:
+            if isinstance(p, str):
+                r += p
+                continue
+            r += p[0] + _de_esquinas([[a, None if c is None else c if a else (col + c - 1) % MAXC + 1,
+                                       b, None if f is None else f if b else (fila + f - 1) % MAXF + 1] for a, c, b, f in p[1]])
+        return r
+
+    def distancias(s, eje):
+        """[(hoja o None, distancia)] de las partes que se mueven con la celda en ese eje."""
+        k = 3 if eje == 'f' else 1
+        return {(_hoja_de(pre), q[k]) for pre, e in s.refs() for q in e if q[k] is not None and not q[k - 1]}
+
+    def mover(s, propia, hoja, eje, en, n, p, q):
+        """La plantilla para una celda que estaba en `p` y queda en `q` (en el eje que cambia)."""
+        r = Plantilla.__new__(Plantilla)
+        r.piezas = []
+        k, limite = (3, MAXF) if eje == 'f' else (1, MAXC)
+        for x in s.piezas:
+            if isinstance(x, str):
+                r.piezas.append(x)
+                continue
+            pre, e = x[0], [list(y) for y in x[1]]
+            if e[0][k] is None:
+                r.piezas.append((pre, e))
+                continue
+            h = _hoja_de(pre)
+            suya = propia if h is None else h.lower() == hoja.lower()
+            v = [y[k] if y[k - 1] else y[k] + p for y in e]
+            if min(v) < 1 or max(v) > limite:            # apunta fuera de la hoja: se conserva la distancia
+                r.piezas.append((pre, e))
+                continue
+            w = mover_tramo(v[0], v[-1], en, n, limite) if suya else (v[0], v[-1])
+            if w is None:
+                r.piezas.append('#REF!')
+                continue
+            e[0][k], e[-1][k] = (w[0] if e[0][k - 1] else w[0] - q), (w[1] if e[-1][k - 1] else w[1] - q)
+            r.piezas.append((pre, e))
+        return r
+
+
+def trasladar(f, df, dc):
+    """Copia la fórmula (con =) a `df` filas y `dc` columnas de distancia."""
+    return Plantilla(f, 1, 1).texto(1 + df, 1 + dc)
 
 
 # ---------- análisis ----------
