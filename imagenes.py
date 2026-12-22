@@ -129,7 +129,13 @@ class ConImagenes:
         s._foto = f
         if f and not s.solo: f.elegir(True)
 
-    def elegir_imagen(s, pos): s.b.select_range(s.b.get_iter_at_offset(pos), s.b.get_iter_at_offset(pos + 1)); s.v.grab_focus(); s.marcar_imagen(); s.sincronizar()
+    def elegir_imagen(s, pos):
+        # Sin pasar por el portapapeles del clic central: en X11 un aviso atrasado de ese portapapeles quita la selección recién hecha.
+        c = s.v.get_primary_clipboard() if s.v.get_realized() else None
+        if c: s.b.remove_selection_clipboard(c)
+        s.b.select_range(s.b.get_iter_at_offset(pos), s.b.get_iter_at_offset(pos + 1))
+        if c: s.b.add_selection_clipboard(c)
+        s.v.grab_focus(); s.marcar_imagen(); s.sincronizar()
 
     def lugar_imagen(s, pos, f):
         """Rectángulo de la imagen en coordenadas de la vista."""

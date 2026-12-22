@@ -96,7 +96,7 @@ def como_docs(v):
     espera(); captura(v, "d1-imagen"); t = Image.open(os.path.join(salida, 'd1-imagen.png')).convert('RGB'); ok, r = p.v.compute_bounds(v); cx, cy = int(r.get_x() + x + 200), int(r.get_y() + y); assert p.barra_f.p['im-tam'].get_visible() and not p.barra_f.p['b'].get_visible(), (sorted(p.barra_f.fuera), p.barra_f.get_width()); assert t.getpixel((cx, cy + 20))[0] > 160 and abs(next(k for k in range(-40, 60) if t.getpixel((cx + 60, cy + k))[0] > 160 and t.getpixel((cx + 60, cy + k))[1] < 90) - 2) < 5, 'los tiradores no caen en la imagen'
     g = G(); p._tira_de(g, x + w - 4, y + h - 4); assert g.e == Gtk.EventSequenceState.CLAIMED; p._tirando(g, -200, -100); assert '5.3 × 2.6' in i[2].letrero, i[2].letrero; p._tiro(g, -200, -100); i = p.imagen(); assert [round(k) for k in i[1].tam] == [200, 100], i[1].tam
     p.deshacer(); assert p.imagen_en(b.get_iter_at_offset(i[0])).tam == (400, 200); p.rehacer(); p.elegir_imagen(i[0]); p.girar_imagen('der'); assert [round(k) for k in p.imagen()[1].tam] == [100, 200]; p.con_imagen(lambda o: M.recortar(o, (.5, 0, 0, .25))); assert [round(k) for k in p.imagen()[1].tam] == [50, 150]
-    p.bordear_imagen('1A5FB4'); p.con_imagen(lambda o: M.describir(o, 'Un cuadro rojo')); p.tam_imagen(w=300); assert p.imagen()[1].tam[1] < 864; p.tam_imagen(w=150); assert p.imagen()[2].borde[0] == '1A5FB4' and p.barra_f.p['im-recortar'].get_visible() or not p.barra_f._cabe(); espera(); captura(v, 'd2-imagen'); p.recortar_imagen(); espera(1); captura(v.get_visible_dialog().get_child(), 'd3-recorte'); v.get_visible_dialog().listo(); d = V.tam_imagen(p, p); d.filas[0].set_value(5.08); assert abs(d.filas[1].get_value() - 5.08 * p.imagen()[1].tam[1] / p.imagen()[1].tam[0]) < .02; d.listo(); assert round(p.imagen()[1].tam[0]) == 192
+    p.bordear_imagen('1A5FB4'); p.con_imagen(lambda o: M.describir(o, 'Un cuadro rojo')); p.tam_imagen(w=300); assert p.imagen()[1].tam[1] < 864; p.tam_imagen(w=150); assert p.imagen()[2].borde[0] == '1A5FB4' and p.barra_f.p['im-recortar'].get_visible() or not p.barra_f._cabe(); espera(); assert p.imagen(), ('se perdió la selección', p._sel()); captura(v, 'd2-imagen'); p.recortar_imagen(); espera(1); captura(v.get_visible_dialog().get_child(), 'd3-recorte'); v.get_visible_dialog().listo(); d = V.tam_imagen(p, p); d.filas[0].set_value(5.08); assert abs(d.filas[1].get_value() - 5.08 * p.imagen()[1].tam[1] / p.imagen()[1].tam[0]) < .02; d.listo(); assert round(p.imagen()[1].tam[0]) == 192
     q = p.imagen()[0]; b.place_cursor(b.get_iter_at_offset(q + 1)); assert p.imagen() is None and p._foto is None; pon(p, '\nTabla:\n')
     # tabla: formato por letras, deshacer, combinar, columnas
     p.insertar_tabla(3, 3); espera(); t = next(w for w in p.tablas() if hasattr(w, 'celdas')); c = t.celdas; c[0]._foco(); assert p.celda is c[0]; pon(c[0], 'Hola mundo'); c[0].b.select_range(c[0].b.get_iter_at_offset(5), c[0].b.get_iter_at_offset(10)); p.alternar('b'); p.color('C01C28'); r = c[0].tc.findall('.//' + W + 'r'); assert [k.text for k in r] == ['Hola ', 'mundo'] and r[1].find(W + 'rPr/' + W + 'b') is not None and r[0].find(W + 'rPr/' + W + 'b') is None, ([list(k.itertext()) for k in r], [k.find(W + 'rPr/' + W + 'b') for k in r], len(r))
@@ -459,7 +459,7 @@ def datos(v):
     yield
     yield
     yield
-    assert not p.barra_f.p['reglas'].get_visible() and p.barra_f.p['mas'].get_visible()
+    assert not p.barra_f.p['reglas'].get_visible() and p.barra_f.p['mas'].get_visible(), (v.get_width(), p.barra_f.get_width(), v.is_maximized())
     m = p.barra_f.p['mas']
     m.popup()
     yield
@@ -1048,9 +1048,12 @@ def pasos(v):
     partes = [teclear, como_docs, texto, word, hoja, herramientas, datos, ajenas] + [diapositivas, laminas, objetos, vectores, orador, presentador, atajos, angosta, dialogos, pdfs, formatos, respaldo, grandes, ortografia, autoguardado]
     solo = sys.argv[2:]; assert set(solo) <= {f.__name__ for f in partes}, solo
     for f in partes:
-        if not solo or f.__name__ in solo: yield from f(v)
-    Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK); yield
-    for i, t in enumerate(v.paginas()): v.tabs.set_selected_page(t); yield; yield; captura(v, '9-oscuro-%d' % i)
+        if solo and f.__name__ not in solo: continue
+        yield from f(v)
+        # lo que quedó abierto se ve en oscuro y se cierra: cada parte empieza igual, sola o con las demás
+        e = Adw.StyleManager.get_default(); antes = e.get_color_scheme(); e.set_color_scheme(Adw.ColorScheme.FORCE_DARK); yield
+        for i, t in enumerate(v.paginas()): v.tabs.set_selected_page(t); yield; yield; captura(v, '9-oscuro-%s-%d' % (f.__name__, i))
+        e.set_color_scheme(antes); quietas(v); cierra(v, []); yield
     for t in v.paginas(): t.get_child().modificado = False
 
 
