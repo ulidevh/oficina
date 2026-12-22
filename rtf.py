@@ -1,6 +1,6 @@
 """Leer y escribir texto enriquecido (.rtf) con el modelo neutro. Sin GTK y sin programas externos."""
 import codecs, re, struct
-from intermedio import (LADOS, LADO_WORD, LETRA, MAX_CELDAS, PARRAFO, RESALTES, SIMBOLOS, Ancla, Campo, Comentario, Corrida, Doc, Estilo,
+from intermedio import (LADOS, LETRA, MAX_CELDAS, PARRAFO, RESALTES, SIMBOLOS, Ancla, Campo, Comentario, Corrida, Doc, Estilo,
                         Imagen, Lista, Nivel, NoSeAbre, Nota, Parrafo, Salto, Tabla, a_png, agrega, dib_a_png, limpio, numerar, puntos_de, recortar, rejilla,
                         sin_espacio, tipo_de_campo, tipo_imagen, unir_filas, url_buena, url_de_campo, wmf_con_medida)
 
@@ -8,8 +8,10 @@ NFC = {'decimal': 0, 'upperRoman': 1, 'lowerRoman': 2, 'upperLetter': 3, 'lowerL
 DE_NFC = {v: k for k, v in NFC.items()}
 LADO_RTF = {'arriba': 't', 'izq': 'l', 'abajo': 'b', 'der': 'r'}
 LINEA = {'single': 'brdrs', 'double': 'brdrdb', 'dotted': 'brdrdot', 'dashed': 'brdrdash'}
-DE_LINEA = {'brdrs': 'single', 'brdrth': 'single', 'brdrdb': 'double', 'brdrdot': 'dotted', 'brdrdash': 'dashed', 'brdrdashsm': 'dashed', 'brdrdashd': 'dashed', 'brdrdashdd': 'dashed',
-            'brdrtriple': 'double', 'brdrhair': 'single', 'brdrsh': 'single', 'brdrwavy': 'single', 'brdremboss': 'single', 'brdrengrave': 'single', 'brdrinset': 'single', 'brdroutset': 'single'}
+DE_LINEA = {'brdrs': 'single', 'brdrth': 'single', 'brdrdb': 'double', 'brdrdot': 'dotted', 'brdrdash': 'dashed', 'brdrdashsm': 'dashed',
+            'brdrdashd': 'dashed', 'brdrdashdd': 'dashed',
+            'brdrtriple': 'double', 'brdrhair': 'single', 'brdrsh': 'single', 'brdrwavy': 'single', 'brdremboss': 'single', 'brdrengrave': 'single',
+            'brdrinset': 'single', 'brdroutset': 'single'}
 
 
 def tw(v): return int(round(v * 20))
@@ -70,7 +72,8 @@ class _Escritor:
         for k, c in (('junto', 'keepn'), ('salto', 'pagebb'), ('contextual', 'contextualspace')):
             if p[k]: r.append('\\' + c)
         for t in p['tabs']:
-            r.append({'center': '\\tqc', 'right': '\\tqr', 'decimal': '\\tqdec'}.get(t[1], '') + {'.': '\\tldot', '-': '\\tlhyph', '_': '\\tlul'}.get(t[2], '') + '\\tx%d' % tw(t[0]))
+            r.append({'center': '\\tqc', 'right': '\\tqr', 'decimal': '\\tqdec'}.get(t[1], '')
+                     + {'.': '\\tldot', '-': '\\tlhyph', '_': '\\tlul'}.get(t[2], '') + '\\tx%d' % tw(t[0]))
         for b in p['bordes']: r.append('\\brdr%s%s\\brsp20' % (LADO_RTF[b[0]], s.borde(b[1:])))
         if p['sombra']: r.append('\\cbpat%d' % s.color(p['sombra']))
         return ''.join(r)
@@ -86,8 +89,10 @@ class _Escritor:
             elif isinstance(x, Ancla):
                 n = texto(re.sub(r'\W', '_', x.nombre)[:40])
                 t = '{\\*\\bkmkstart %s}{\\*\\bkmkend %s}' % (n, n)
-            elif isinstance(x, Comentario): t = '{\\*\\atnid %s}{\\*\\atnauthor %s}\\chatn{\\*\\annotation\\pard\\plain\\fs20 %s}' % (texto(x.autor[:9] or 'O'), texto(x.autor or 'Oficina'), texto(x.texto).replace('\\line ', '\\par '))
-            elif isinstance(x, Nota): t = '{\\super\\chftn}{\\footnote%s%s}' % ('\\ftnalt' if x.final else '', s.bloques(x.bloques, inicio='{\\super\\chftn}{ }') or '\\pard\\plain ')
+            elif isinstance(x, Comentario): t = '{\\*\\atnid %s}{\\*\\atnauthor %s}\\chatn{\\*\\annotation\\pard\\plain\\fs20 %s}' % (texto(x.autor[:9]
+                    or 'O'), texto(x.autor or 'Oficina'), texto(x.texto).replace('\\line ', '\\par '))
+            elif isinstance(x, Nota): t = '{\\super\\chftn}{\\footnote%s%s}' % ('\\ftnalt' if x.final else '',
+                                                                                s.bloques(x.bloques, inicio='{\\super\\chftn}{ }') or '\\pard\\plain ')
             else: t = ''
             u = url_buena(getattr(x, 'url', ''))
             if u and t:
@@ -105,7 +110,8 @@ class _Escritor:
             return ''
         if t == 'wmf' and d[:4] == b'\xd7\xcd\xc6\x9a': d = d[22:]           # aquí va sin su encabezado propio
         w, h = (max(tw(v), 1) for v in (x.w, x.h))
-        medida = '\\picw%d\\pich%d' % ((round(w * 2540 / 1440), round(h * 2540 / 1440)) if t in ('emf', 'wmf') else tuple(max(round(v * 96 / 72), 1) for v in puntos_de(d)))
+        medida = '\\picw%d\\pich%d' % ((round(w * 2540 / 1440), round(h * 2540 / 1440)) if t in ('emf', 'wmf')
+                                       else tuple(max(round(v * 96 / 72), 1) for v in puntos_de(d)))
         c = {'png': '\\pngblip', 'jpg': '\\jpegblip', 'emf': '\\emfblip', 'wmf': '\\wmetafile8'}[t]
         alt = '{\\*\\picprop{\\sp{\\sn wzDescription}{\\sv %s}}}' % texto(x.alt.replace('\n', ' ')) if x.alt else ''
         hexa = d.hex()
@@ -118,12 +124,15 @@ class _Escritor:
         g = s.doc.hoja
         if rh == 'rightMargin': rh, dx = 'page', dx + g.w - g.der
         if rv == 'bottomMargin': rv, dy = 'page', dy + g.h - g.abajo
-        bx, by = {'page': (1, 'page'), 'leftMargin': (1, 'page'), 'margin': (0, 'margin')}.get(rh, (2, 'column')), {'page': (1, 'page'), 'topMargin': (1, 'page'), 'margin': (0, 'margin')}.get(rv, (2, 'para'))
+        bx, by = {'page': (1, 'page'), 'leftMargin': (1, 'page'), 'margin': (0, 'margin')}.get(rh, (2, 'column')), {'page': (1, 'page'),
+                'topMargin': (1, 'page'), 'margin': (0, 'margin')}.get(rv, (2, 'para'))
         prop = lambda n, v: '{\\sp{\\sn %s}{\\sv %s}}' % (n, v)
         x0, y0 = tw(dx), tw(dy)
         return ('{\\shp{\\*\\shpinst\\shpleft%d\\shptop%d\\shpright%d\\shpbottom%d\\shpbx%s\\shpbxignore\\shpby%s\\shpbyignore\\shpwr%d\\shpwrk0\\shpfblwtxt%d%s}}'
-                % (x0, y0, x0 + tw(x.w), y0 + tw(x.h), bx[1], by[1], 3 if detras else 2, bool(detras), prop('shapeType', 75) + prop('pib', p) + prop('posh', {'left': 1, 'center': 2, 'right': 3}.get(ah, 0)) + prop('posrelh', bx[0]) +
-                   prop('posv', {'top': 1, 'center': 2, 'bottom': 3}.get(av, 0)) + prop('posrelv', by[0]) + prop('fBehindDocument', int(bool(detras))) + prop('wzDescription', texto(x.alt.replace('\n', ' ')))))
+                % (x0, y0, x0 + tw(x.w), y0 + tw(x.h), bx[1], by[1], 3 if detras else 2, bool(detras), prop('shapeType', 75) + prop('pib', p)
+                   + prop('posh', {'left': 1, 'center': 2, 'right': 3}.get(ah, 0)) + prop('posrelh', bx[0]) +
+                   prop('posv', {'top': 1, 'center': 2, 'bottom': 3}.get(av, 0)) + prop('posrelv', by[0]) + prop('fBehindDocument', int(bool(detras)))
+                   + prop('wzDescription', texto(x.alt.replace('\n', ' ')))))
 
     # ----- bloques -----
     def bloques(s, bloques, nivel=0, inicio='', fin='\\par\n'):
@@ -156,7 +165,8 @@ class _Escritor:
         r = []
         for i, f in enumerate(t.filas):
             m = next((x.margen for x, a, _ in lugar if a == i), (0, 5.4, 0, 5.4))
-            d = ['\\trowd\\trgaph%d\\trleft%d' % (tw(m[1]), tw(t.sangria)), {'center': '\\trqc', 'right': '\\trqr'}.get(t.jc, ''), '\\trrh%d' % tw(f.alto) if f.alto else '', '\\trhdr' if f.titulo else '']
+            d = ['\\trowd\\trgaph%d\\trleft%d' % (tw(m[1]), tw(t.sangria)), {'center': '\\trqc', 'right': '\\trqr'}.get(t.jc, ''), '\\trrh%d' % tw(f.alto)
+                 if f.alto else '', '\\trhdr' if f.titulo else '']
             d += ['\\trpadd%s%d\\trpaddf%s3' % (LADO_RTF[l], tw(v), LADO_RTF[l]) for l, v in zip(LADOS, m)]
             celdas, c = [], 0
             while c < len(t.anchos):
@@ -176,7 +186,8 @@ class _Escritor:
                 c += n
                 d.append('\\cellx%d' % tw(orillas[c]))
             d = ''.join(d)
-            r.append((d + '\n' if nivel == 1 else '') + ''.join(celdas) + ('{\\*\\nesttableprops%s\\nestrow}{\\nonesttables\\par}\n' % d if nivel > 1 else '\\pard\\plain\\intbl\\row\n'))
+            r.append((d + '\n' if nivel == 1 else '') + ''.join(celdas)
+                     + ('{\\*\\nesttableprops%s\\nestrow}{\\nonesttables\\par}\n' % d if nivel > 1 else '\\pard\\plain\\intbl\\row\n'))
         return ''.join(r)
 
     # ----- tablas del principio -----
@@ -202,7 +213,8 @@ class _Escritor:
             g = l.grupo or k
             if g not in grupos:
                 grupos[g] = 1000 + len(grupos)
-                a.append('{\\list\\listtemplateid%d\\listhybrid%s{\\listname ;}\\listid%d}\n' % (grupos[g], ''.join(s._nivel(v) for v in l.niveles[:9]), grupos[g]))
+                a.append('{\\list\\listtemplateid%d\\listhybrid%s{\\listname ;}\\listid%d}\n'
+                         % (grupos[g], ''.join(s._nivel(v) for v in l.niveles[:9]), grupos[g]))
             n = max(l.inicios, default=-1) + 1
             ini = ''.join('{\\lfolevel%s}' % ('\\listoverridestartat\\levelstartat%d' % l.inicios[i] if i in l.inicios else '') for i in range(n))
             b.append('{\\listoverride\\listid%d\\listoverridecount%d%s\\ls%d}\n' % (grupos[g], n, ini, s.listas[k]))
@@ -211,8 +223,11 @@ class _Escritor:
     def todo(s):
         doc, h = s.doc, s.doc.hoja
         for x in doc.estilos.values(): s.letra(x.f)
-        hojas = '{\\stylesheet\n%s}\n' % ''.join('{%s%s%s%s%s %s;}\n' % ('\\s%d' % i if i else '\\s0', s.forma(doc.estilos[k].p), '\\outlinelevel%d' % (doc.estilos[k].titulo - 1) if doc.estilos[k].titulo else '',
-                                                                       s.letra(doc.estilos[k].f), '\\sbasedon0\\snext0' if i else '\\snext0', texto(doc.estilos[k].nombre.replace(';', ','))) for k, i in s.estilos.items())
+        hojas = '{\\stylesheet\n%s}\n' % ''.join('{%s%s%s%s%s %s;}\n'
+                                                 % ('\\s%d' % i if i else '\\s0', s.forma(doc.estilos[k].p), '\\outlinelevel%d' % (doc.estilos[k].titulo - 1)
+                                                    if doc.estilos[k].titulo else '',
+                                                                       s.letra(doc.estilos[k].f), '\\sbasedon0\\snext0' if i else '\\snext0',
+                                                    texto(doc.estilos[k].nombre.replace(';', ','))) for k, i in s.estilos.items())
         listas = s._listas()
         zona = []
         for d, n in ((doc.encabezados, 'header'), (doc.pies, 'footer')):
@@ -225,12 +240,15 @@ class _Escritor:
             bgr = int(h.fondo[4:] + h.fondo[2:4] + h.fondo[:2], 16)
             fondo = '\\viewbksp1{\\*\\background{\\shp{\\*\\shpinst\\shpleft0\\shptop0\\shpright0\\shpbottom0{\\sp{\\sn shapeType}{\\sv 1}}{\\sp{\\sn fillColor}{\\sv %d}}{\\sp{\\sn fFilled}{\\sv 1}}{\\sp{\\sn fBackground}{\\sv 1}}}}}\n' % bgr
         info = ''.join('{\\%s %s}' % (k, texto(v)) for k, v in (('title', doc.titulo), ('author', doc.autor)) if v)
-        pagina = '\\paperw%d\\paperh%d\\margl%d\\margr%d\\margt%d\\margb%d' % tuple(tw(v) for v in (h.w, h.h, h.izq, h.der, h.arriba, h.abajo)) + ('\\landscape' if h.w > h.h else '')
-        seccion = '\\sectd\\headery%d\\footery%d' % (tw(h.enc), tw(h.pie)) + ('\\cols%d\\colsx708' % h.columnas if h.columnas > 1 else '') + ('\\titlepg' if 'primera' in doc.encabezados or 'primera' in doc.pies else '')
+        pagina = '\\paperw%d\\paperh%d\\margl%d\\margr%d\\margt%d\\margb%d' % tuple(tw(v)
+                for v in (h.w, h.h, h.izq, h.der, h.arriba, h.abajo)) + ('\\landscape' if h.w > h.h else '')
+        seccion = '\\sectd\\headery%d\\footery%d' % (tw(h.enc), tw(h.pie)) + ('\\cols%d\\colsx708' % h.columnas if h.columnas > 1 else '') + ('\\titlepg'
+                if 'primera' in doc.encabezados or 'primera' in doc.pies else '')
         if 'pares' in doc.encabezados or 'pares' in doc.pies: pagina += '\\facingp'
         fuentes = '{\\fonttbl\n%s}\n' % ''.join('{\\f%d\\fnil\\fcharset0 %s;}\n' % (i, texto(f.replace(';', ''))) for f, i in s.fuentes.items())
         colores = '{\\colortbl;%s}\n' % ''.join('\\red%d\\green%d\\blue%d;' % tuple(int(c[i:i + 2], 16) for i in (0, 2, 4)) for c in s.colores)
-        return ('{\\rtf1\\ansi\\ansicpg1252\\uc1\\deff0\\deftab720\n' + fuentes + colores + hojas + listas + ('{\\info%s}\n' % info if info else '') + pagina + '\\ftnbj\\aenddoc\\fet2\n' + fondo + seccion + '\n' +
+        return ('{\\rtf1\\ansi\\ansicpg1252\\uc1\\deff0\\deftab720\n' + fuentes + colores + hojas + listas + ('{\\info%s}\n' % info if info else '') + pagina
+                + '\\ftnbj\\aenddoc\\fet2\n' + fondo + seccion + '\n' +
                 ''.join(zona) + cuerpo + '}\n').encode('ascii')
 
 
@@ -241,15 +259,18 @@ def escribir(doc, nombre=''):
 
 # ----------------------------------------------------------------------------------------------------------------- leer
 FICHA = re.compile(rb"\\([a-zA-Z]{1,40})(-?\d{1,12})? ?|\\'([0-9a-fA-F]{2})|\\([^a-zA-Z])|([{}])|([^\\{}\r\n]+)|[\r\n]+", re.S)
-JUEGO = {77: 'mac_roman', 78: 'cp932', 128: 'cp932', 129: 'cp949', 130: 'johab', 134: 'gbk', 136: 'cp950', 161: 'cp1253', 162: 'cp1254', 163: 'cp1258', 177: 'cp1255', 178: 'cp1256', 186: 'cp1257',
+JUEGO = {77: 'mac_roman', 78: 'cp932', 128: 'cp932', 129: 'cp949', 130: 'johab', 134: 'gbk', 136: 'cp950', 161: 'cp1253', 162: 'cp1254', 163: 'cp1258',
+         177: 'cp1255', 178: 'cp1256', 186: 'cp1257',
          204: 'cp1251', 222: 'cp874', 238: 'cp1250', 254: 'cp437', 255: 'cp850'}
-SIGNOS = {'emdash': '—', 'endash': '–', 'lquote': '‘', 'rquote': '’', 'ldblquote': '“', 'rdblquote': '”', 'bullet': '•', 'emspace': '\u2003', 'enspace': '\u2002', 'qmspace': '\u2005', 'tab': '\t', 'line': '\n',
+SIGNOS = {'emdash': '—', 'endash': '–', 'lquote': '‘', 'rquote': '’', 'ldblquote': '“', 'rdblquote': '”', 'bullet': '•', 'emspace': '\u2003',
+          'enspace': '\u2002', 'qmspace': '\u2005', 'tab': '\t', 'line': '\n',
           'zwj': '\u200d', 'zwnj': '\u200c', 'ltrmark': '\u200e', 'rtlmark': '\u200f', 'lbr': '\n', 'softline': ''}
 FUERA = set('''pntext listtext nonshppict shprslt objdata objclass objname objalias objsect themedata colorschememapping latentstyles datastore xmlnstbl rsidtbl generator mmathPr private tc tcn xe
     comment operator creatim revtim printim buptim doccomm subject category keywords manager company hlinkbase ftnsep ftnsepc ftncn aftnsep aftnsepc aftncn template revtbl filetbl wgrffmtfilter pgdsctbl
     passwordhash userprops atnid atrfstart atrfend atntime atndate atnparent atnicn atnref falt panose fontemb fontfile fname datafield bkmkend pnseclvl listname liststylename listpicture blipuid
     blipupi nonesttables docvar oldcprops oldpprops oldtprops oldsprops protusertbl ebcstart ebcend rxe txe formfield mmath protstart protend defchp defpap'''.split())
-ZONAS = {'header': (0, 'normal'), 'headerr': (0, 'normal'), 'headerl': (0, 'pares'), 'headerf': (0, 'primera'), 'footer': (1, 'normal'), 'footerr': (1, 'normal'), 'footerl': (1, 'pares'), 'footerf': (1, 'primera')}
+ZONAS = {'header': (0, 'normal'), 'headerr': (0, 'normal'), 'headerl': (0, 'pares'), 'headerf': (0, 'primera'), 'footer': (1, 'normal'),
+         'footerr': (1, 'normal'), 'footerl': (1, 'pares'), 'footerf': (1, 'primera')}
 SI_NO = {'b': 'b', 'i': 'i', 'strike': 'strike', 'striked': 'strike', 'caps': 'caps', 'scaps': 'smallCaps', 'v': 'vanish'}
 SUBRAYA = {'ul', 'uld', 'uldash', 'uldashd', 'uldashdd', 'uldb', 'ulhwave', 'ulldash', 'ulth', 'ulthd', 'ulthdash', 'ulululdbwave', 'ulw', 'ulwave'}
 
@@ -470,14 +491,16 @@ class _Lector:
         elif p in ZONAS: s._zona(*ZONAS[p])
         elif p == 'bkmkstart':
             b, c = [], s.ctx
-            s._abre('dato', b, lambda: c.partes.append(Ancla(limpio(''.join(b)).strip())) if ''.join(b).strip() and not ''.join(b).startswith('_GoBack') else None)
+            s._abre('dato', b, lambda: c.partes.append(Ancla(limpio(''.join(b)).strip())) if ''.join(b).strip() and not ''.join(b).startswith('_GoBack')
+                    else None)
         elif p == 'atnauthor':
             b = []
             s._abre('dato', b, lambda: setattr(s, 'autor', limpio(''.join(b)).strip()))
         elif p == 'annotation': s._comentario()
         elif p in ('shp', 'do'): s._dibujo()
         elif p == 'shpinst': pass
-        elif p == 'sp' and (s.dib is not None or e.dest == 'pict'): s._abre('shp' if s.dib is not None and e.dest != 'pict' else 'picprop', [], None, {'pict': e.obj if e.dest == 'pict' else None})
+        elif p == 'sp' and (s.dib is not None or e.dest == 'pict'): s._abre('shp' if s.dib is not None and e.dest != 'pict' else 'picprop', [], None,
+                                                                            {'pict': e.obj if e.dest == 'pict' else None})
         elif p == 'sn':
             b, o = [], e.obj
             s._abre('dato', b, lambda: o.__setitem__('n', ''.join(b).strip()) if isinstance(o, dict) else None)
@@ -744,11 +767,11 @@ class _Lector:
         return True
 
     def _tabla(s, t):
-        if t['celdas'] or t['bloques']: t['filas'].append((t['celdas'] + ([t['bloques']] if t['bloques'] else []), {**s.fila, 'celdas': list(s.fila['celdas'])}))
-        for _, d in t['filas']:
-            d['b'] = {k: s._borde(m) for k, m in d['b'].items()}
-            for q in d['celdas']: q['b'] = {k: s._borde(m) for k, m in q['b'].items()}
-        return unir_filas(t['filas'], s._vacio)
+        if t['celdas'] or t['bloques']: t['filas'].append((t['celdas'] + ([t['bloques']] if t['bloques'] else []),
+                                                           {**s.fila, 'celdas': list(s.fila['celdas'])}))
+        bordes = lambda b: {k: s._borde(m) for k, m in b.items()}          # varias filas pueden compartir la misma definición
+        filas = [(c, {**d, 'b': bordes(d['b']), 'celdas': [{**q, 'b': bordes(q['b'])} for q in d['celdas']]}) for c, d in t['filas']]
+        return unir_filas(filas, s._vacio)
 
     def _vacio(s): return Parrafo('Normal', dict(PARRAFO), s._letra(s.e.f))
 
@@ -839,7 +862,8 @@ class _Lector:
         rec = [o.get('piccrop' + k, 0) / 20 for k in 'ltrb']
         if any(x > 0 for x in rec): d = recortar(d, *(max(r, 0) / t for r, t in zip(rec, (w, h, w, h))))
         ex, ey = (min(max(o.get(k, 100), 1), 5000) / 100 for k in ('picscalex', 'picscaley'))
-        x = Imagen(d, max(w - rec[0] - rec[2], 1) * ex, max(h - rec[1] - rec[3], 1) * ey, limpio(''.join(o['desc'])), None, s.grupos[-1].url if s.grupos else '')
+        x = Imagen(d, max(w - rec[0] - rec[2], 1) * ex, max(h - rec[1] - rec[3], 1) * ey, limpio(''.join(o['desc'])), None, s.grupos[-1].url if s.grupos
+                   else '')
         if s.dib is not None: s.dib['pict'] = x
         elif s.grupos and s.grupos[-1].dest == 'texto' and not s.grupos[-1].borrado: s.ctx.partes.append(x)
 
@@ -868,10 +892,13 @@ class _Lector:
             x, q = o['pict'], o['props']
             if x:
                 num = lambda n: int(q[n]) if re.fullmatch(r'-?\d{1,9}', q.get(n, '')) else 0
-                rh = {0: 'margin', 1: 'page', 2: 'column', 3: 'character'}.get(num('posrelh')) if 'posrelh' in q else {'xpage': 'page', 'xmargin': 'margin'}.get(o.get('bx'), 'column')
-                rv = {0: 'margin', 1: 'page', 2: 'paragraph', 3: 'line'}.get(num('posrelv')) if 'posrelv' in q else {'ypage': 'page', 'ymargin': 'margin'}.get(o.get('by'), 'paragraph')
+                rh = {0: 'margin', 1: 'page', 2: 'column', 3: 'character'}.get(num('posrelh')) if 'posrelh' in q else {'xpage': 'page',
+                        'xmargin': 'margin'}.get(o.get('bx'), 'column')
+                rv = {0: 'margin', 1: 'page', 2: 'paragraph', 3: 'line'}.get(num('posrelv')) if 'posrelv' in q else {'ypage': 'page',
+                        'ymargin': 'margin'}.get(o.get('by'), 'paragraph')
                 if o['r'] > o['l'] and o['b'] > o['t']: x.w, x.h = (o['r'] - o['l']) / 20, (o['b'] - o['t']) / 20
-                x.lugar = {'h': (rh or 'page', o['l'] / 20, {1: 'left', 2: 'center', 3: 'right'}.get(num('posh'), '')), 'v': (rv or 'page', o['t'] / 20, {1: 'top', 2: 'center', 3: 'bottom'}.get(num('posv'), '')),
+                x.lugar = {'h': (rh or 'page', o['l'] / 20, {1: 'left', 2: 'center', 3: 'right'}.get(num('posh'), '')),
+                           'v': (rv or 'page', o['t'] / 20, {1: 'top', 2: 'center', 3: 'bottom'}.get(num('posv'), '')),
                            'detras': bool(o.get('detras') or num('fBehindDocument'))}
                 x.alt, x.url = x.alt or limpio(q.get('wzDescription', '')), url
                 c.partes.append(x)
@@ -894,7 +921,8 @@ class _Lector:
     # ----- hoja y secciones -----
     def _hoja_palabra(s, p, v):
         h, n = s.doc.hoja, abs(v or 0) / 20
-        k = {'paperw': 'w', 'paperh': 'h', 'margl': 'izq', 'margr': 'der', 'margt': 'arriba', 'margb': 'abajo', 'headery': 'enc', 'footery': 'pie', 'pgwsxn': 'w', 'pghsxn': 'h', 'marglsxn': 'izq', 'margrsxn': 'der',
+        k = {'paperw': 'w', 'paperh': 'h', 'margl': 'izq', 'margr': 'der', 'margt': 'arriba', 'margb': 'abajo', 'headery': 'enc', 'footery': 'pie',
+             'pgwsxn': 'w', 'pghsxn': 'h', 'marglsxn': 'izq', 'margrsxn': 'der',
              'margtsxn': 'arriba', 'margbsxn': 'abajo'}.get(p)
         if k:
             if s.nsec == 0: setattr(h, k, min(n, 1600))
@@ -915,7 +943,8 @@ class _Lector:
             try: s.cp = codecs.lookup('cp%d' % v if v != 65001 else 'utf-8').name
             except LookupError: pass
         elif p in ('mac', 'pc', 'pca'): s.cp = {'mac': 'mac_roman', 'pc': 'cp437', 'pca': 'cp850'}[p]
-        elif p == 'deflang' and v: s.doc.idioma = {1034: 'es-ES', 3082: 'es-ES', 2058: 'es-MX', 1033: 'en-US', 2057: 'en-GB', 1036: 'fr-FR', 1031: 'de-DE', 1040: 'it-IT', 1046: 'pt-BR', 2070: 'pt-PT'}.get(v, s.doc.idioma)
+        elif p == 'deflang' and v: s.doc.idioma = {1034: 'es-ES', 3082: 'es-ES', 2058: 'es-MX', 1033: 'en-US', 2057: 'en-GB', 1036: 'fr-FR', 1031: 'de-DE',
+                                                   1040: 'it-IT', 1046: 'pt-BR', 2070: 'pt-PT'}.get(v, s.doc.idioma)
         elif p == 'ftnalt' and s.nota: s.nota.final = True
 
     def _final(s):
@@ -926,7 +955,8 @@ class _Lector:
         for x in (d.encabezados, d.pies):
             if not s.titlepg: x.pop('primera', None)
             if not s.facing: x.pop('pares', None)
-        d.estilos['Normal'] = s.estilos.get(0) or Estilo('Normal', dict(PARRAFO), {**LETRA, 'sz': 12.0, 'fuente': (s.fuentes.get(s.deff) or {}).get('nombre') or 'Times New Roman'})
+        d.estilos['Normal'] = s.estilos.get(0) or Estilo('Normal', dict(PARRAFO),
+                                                         {**LETRA, 'sz': 12.0, 'fuente': (s.fuentes.get(s.deff) or {}).get('nombre') or 'Times New Roman'})
         d.estilos['Normal'].nombre = 'Normal'
         return numerar(d)
 

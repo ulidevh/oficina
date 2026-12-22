@@ -357,7 +357,8 @@ def unir_filas(filas, vacio):
             pad = {'t': 0, 'b': 0, 'l': d['gaph'] / 20, 'r': d['gaph'] / 20, **d['pad'], **q.get('pad', {})}
             orilla = {'t': i == 0, 'b': i == len(filas) - 1, 'l': j == 0, 'r': j == len(d['x']) - 1}
             bordes = {l: q['b'][k] if k in q['b'] else d['b'].get(k if orilla[k] else 'h' if k in 'tb' else 'v') for l, k in lado.items()}
-            previa = abiertas[c] = Celda(celdas[j] if j < len(celdas) else [vacio()], fin - c, 1, q.get('fondo'), bordes, q.get('v', 'top'), tuple(max(pad[k], 0) for k in 'tlbr'))
+            previa = abiertas[c] = Celda(celdas[j] if j < len(celdas) else [vacio()], fin - c, 1, q.get('fondo'), bordes, q.get('v', 'top'),
+                                         tuple(max(pad[k], 0) for k in 'tlbr'))
             fila.celdas.append(previa)
             c = fin
         for k in set(abiertas) - empiezan: del abiertas[k]
@@ -466,6 +467,7 @@ def leer_xml(d):
     """XML sin entidades externas, sin red y sin DTD."""
     if d is None: return None
     if len(d) > MAX_XML: raise NoSeAbre('El archivo es demasiado grande para abrirlo')
-    try: r = etree.fromstring(d, etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False, huge_tree=False, remove_comments=True, remove_pis=True))
+    try: r = etree.fromstring(d, etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False, huge_tree=False, remove_comments=True,
+                                                 remove_pis=True))
     except etree.XMLSyntaxError as e: raise NoSeAbre('El archivo está dañado') from e
     return r

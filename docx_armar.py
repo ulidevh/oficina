@@ -6,8 +6,8 @@ from docx.opc.part import Part
 from docx.shared import Pt
 from lxml import etree
 import documento as D
-from documento import NS, W, esc, parse_xml, qn, val
-from intermedio import (LADOS, LADO_WORD, LETRA, MIME, PARRAFO, RESALTES, Ancla, Campo, Celda, Comentario, Corrida, Estilo, Imagen, Nota, Parrafo,
+from documento import NS, esc, parse_xml, qn, val
+from intermedio import (LADOS, LADO_WORD, LETRA, PARRAFO, RESALTES, Ancla, Campo, Celda, Comentario, Corrida, Estilo, Imagen, Nota, Parrafo,
                         Salto, Tabla, a_png, diferencia, limpio, rejilla, tipo_imagen, url_buena)
 from notas import VACIO
 
@@ -57,7 +57,8 @@ def ppr(p, base, extra='', num='', titulo=0):
     if 'tabs' in d:
         quita = [x for x in base.get('tabs', ()) if x[0] not in {y[0] for y in d['tabs']}]
         t = ['<w:tab w:val="clear" w:pos="%s"/>' % tw(x[0]) for x in quita]
-        t += ['<w:tab w:val="%s"%s w:pos="%s"/>' % (x[1], {'.': ' w:leader="dot"', '-': ' w:leader="hyphen"', '_': ' w:leader="underscore"'}.get(x[2], ''), tw(x[0])) for x in d['tabs']]
+        t += ['<w:tab w:val="%s"%s w:pos="%s"/>' % (x[1], {'.': ' w:leader="dot"', '-': ' w:leader="hyphen"', '_': ' w:leader="underscore"'}.get(x[2], ''),
+                                                    tw(x[0])) for x in d['tabs']]
         if t: r.append('<w:tabs>%s</w:tabs>' % ''.join(t))
     if 'rtl' in d: r.append(si('bidi', d['rtl']))
     s = ''
@@ -65,7 +66,8 @@ def ppr(p, base, extra='', num='', titulo=0):
     if 'despues' in d: s += ' w:after="%s"' % tw(max(d['despues'], 0))
     if 'linea' in d:
         l = d['linea']
-        s += ' w:line="%d" w:lineRule="auto"' % max(round(l * 240), 20) if not isinstance(l, tuple) else ' w:line="%s" w:lineRule="%s"' % (tw(max(l[1], 1)), 'exact' if l[0] == 'exacto' else 'atLeast')
+        s += ' w:line="%d" w:lineRule="auto"' % max(round(l * 240), 20) if not isinstance(l, tuple) else ' w:line="%s" w:lineRule="%s"' % (tw(max(l[1], 1)),
+                'exact' if l[0] == 'exacto' else 'atLeast')
     if s: r.append('<w:spacing%s/>' % s)
     s = ''
     if 'izq' in d: s += ' w:left="%s"' % tw(d['izq'])
@@ -116,13 +118,15 @@ class _Armador:
         x, raiz = s.x, s.parte.styles.element
         normal = x.estilos.setdefault('Normal', Estilo('Normal', {}, {}))
         r = raiz.find(qn('w:docDefaults'))
-        nuevo = parse_xml('<w:docDefaults %s><w:rPrDefault><w:rPr>%s</w:rPr></w:rPrDefault><w:pPrDefault/></w:docDefaults>' % (ESPACIOS, rpr({**LETRA, 'fuente': normal.f.get('fuente') or 'Arial', 'sz': 11.0}, {'sz': 0})))
+        nuevo = parse_xml('<w:docDefaults %s><w:rPrDefault><w:rPr>%s</w:rPr></w:rPrDefault><w:pPrDefault/></w:docDefaults>'
+                          % (ESPACIOS, rpr({**LETRA, 'fuente': normal.f.get('fuente') or 'Arial', 'sz': 11.0}, {'sz': 0})))
         if r is not None: raiz.replace(r, nuevo)
         s.ids = {'Normal': s.d.estilos.normal}
         idioma = re.fullmatch(r'[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?', x.idioma or '')
         fuente = {'fuente': normal.f.get('fuente') or 'Arial'}
         s._poner(s.d.estilos.normal, ppr(normal.p, {}), rpr({**normal.f, **fuente}, {'sz': 0}) + '<w:lang w:val="%s"/>' % (idioma[0] if idioma else 'es-MX'))
-        por_nombre = {val(e.find(qn('w:name')), d='').lower(): e.get(qn('w:styleId')) for e in raiz.findall(qn('w:style')) if e.get(qn('w:type')) == 'paragraph'}
+        por_nombre = {val(e.find(qn('w:name')), d='').lower(): e.get(qn('w:styleId')) for e in raiz.findall(qn('w:style'))
+                      if e.get(qn('w:type')) == 'paragraph'}
         usados = {e.get(qn('w:styleId')) for e in raiz.findall(qn('w:style'))}
         for k, e in x.estilos.items():
             if e is normal: continue
@@ -158,9 +162,11 @@ class _Armador:
             g = l.grupo or k
             if g not in grupos:
                 a = grupos[g] = len(grupos)
-                abst.append('<w:abstractNum w:abstractNumId="%d"><w:multiLevelType w:val="hybridMultilevel"/>%s</w:abstractNum>' % (a, ''.join(s._nivel(i, v) for i, v in enumerate(l.niveles[:9]))))
+                abst.append('<w:abstractNum w:abstractNumId="%d"><w:multiLevelType w:val="hybridMultilevel"/>%s</w:abstractNum>'
+                            % (a, ''.join(s._nivel(i, v) for i, v in enumerate(l.niveles[:9]))))
             s.nums[k] = len(nums) + 1
-            ini = ''.join('<w:lvlOverride w:ilvl="%d"><w:startOverride w:val="%d"/></w:lvlOverride>' % (i, max(v, 0)) for i, v in sorted(l.inicios.items()) if 0 <= i < 9)
+            ini = ''.join('<w:lvlOverride w:ilvl="%d"><w:startOverride w:val="%d"/></w:lvlOverride>' % (i, max(v, 0)) for i, v in sorted(l.inicios.items())
+                          if 0 <= i < 9)
             nums.append('<w:num w:numId="%d"><w:abstractNumId w:val="%d"/>%s</w:num>' % (s.nums[k], grupos[g], ini))
         n.extend(parse_xml('<w:numbering %s>%s</w:numbering>' % (ESPACIOS, ''.join(abst + nums))))
         s.d.estilos.leer()
@@ -229,7 +235,8 @@ class _Armador:
         if isinstance(q, Salto): return '<w:r><w:br w:type="%s"/></w:r>' % ('column' if q.tipo == 'columna' else 'page')
         if isinstance(q, Campo):
             f = rpr({**base, **q.f}, base)
-            return '<w:fldSimple w:instr=" %s "><w:r>%s<w:t>1</w:t></w:r></w:fldSimple>' % ('PAGE' if q.tipo == 'pagina' else 'NUMPAGES', '<w:rPr>%s</w:rPr>' % f if f else '')
+            return '<w:fldSimple w:instr=" %s "><w:r>%s<w:t>1</w:t></w:r></w:fldSimple>' % ('PAGE' if q.tipo == 'pagina' else 'NUMPAGES', '<w:rPr>%s</w:rPr>'
+                    % f if f else '')
         if isinstance(q, Ancla):
             n = s._marcador(q.nombre)
             if n in s.puestas: return ''
@@ -255,7 +262,8 @@ class _Armador:
         s.parte = p
         marca = '<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr>%s</w:r>'
         bloques = q.bloques or [Parrafo()]
-        t = [s.parrafo(b, marca % ('<w:%sRef/>' % clase) + '<w:r><w:t xml:space="preserve"> </w:t></w:r>' if k == 0 else '') if isinstance(b, Parrafo) else s.tabla(b) for k, b in enumerate(bloques)]
+        t = [s.parrafo(b, marca % ('<w:%sRef/>' % clase) + '<w:r><w:t xml:space="preserve"> </w:t></w:r>' if k == 0 else '') if isinstance(b, Parrafo)
+             else s.tabla(b) for k, b in enumerate(bloques)]
         s.parte = s.d.parte
         raiz.append(parse_xml('<w:%s %s w:id="%d">%s</w:%s>' % (clase, ESPACIOS, i, ''.join(t), clase)))
         return marca % ('<w:%sReference w:id="%d"/>' % (clase, i))
@@ -270,7 +278,8 @@ class _Armador:
         if t in ('emf', 'wmf'): s.x.pierde('la vista de algunas imágenes EMF o WMF: se conservan, pero solo se ven en otros programas')
         k = hash(datos), len(datos)
         if k not in s.imagenes:
-            s.imagenes[k] = Part(PackURI('/word/media/imagen%d.%s' % (len(s.imagenes) + 1, 'jpeg' if t == 'jpg' else t)), 'image/' + CLASE[t], datos, s.parte.package)
+            s.imagenes[k] = Part(PackURI('/word/media/imagen%d.%s' % (len(s.imagenes) + 1, 'jpeg' if t == 'jpg' else t)), 'image/' + CLASE[t], datos,
+                                 s.parte.package)
         rid = s.parte.relate_to(s.imagenes[k], RT.IMAGE)
         s.n_img += 1
         n = s.n_img
@@ -285,7 +294,9 @@ class _Armador:
         l, pos = q.lugar, ''
         for eje, tag, de in (('h', 'positionH', 'column'), ('v', 'positionV', 'paragraph')):
             rel, dx, al = l[eje]
-            pos += '<wp:%s relativeFrom="%s">%s</wp:%s>' % (tag, esc(rel or de), '<wp:align>%s</wp:align>' % al if al in ('left', 'center', 'right', 'top', 'bottom') else '<wp:posOffset>%d</wp:posOffset>' % int(dx * 12700), tag)
+            pos += '<wp:%s relativeFrom="%s">%s</wp:%s>' % (tag, esc(rel or de), '<wp:align>%s</wp:align>' % al
+                                                            if al in ('left', 'center', 'right', 'top', 'bottom') else '<wp:posOffset>%d</wp:posOffset>'
+                                                            % int(dx * 12700), tag)
         return ('<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="%d" behindDoc="%d" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>%s'
                 '<wp:extent cx="%d" cy="%d"/><wp:effectExtent l="0" t="0" r="0" b="0"/>%s%s%s</wp:anchor></w:drawing></w:r>'
                 % (n, bool(l.get('detras')), pos, x, y, '<wp:wrapNone/>' if l.get('detras') else '<wp:wrapSquare wrapText="bothSides"/>', doc, graf))
@@ -301,7 +312,8 @@ class _Armador:
         r = ['<w:tbl><w:tblPr><w:tblW w:w="%s" w:type="dxa"/>' % tw(sum(anchos))]
         if t.jc in ('center', 'right'): r.append('<w:jc w:val="%s"/>' % t.jc)
         if t.sangria: r.append('<w:tblInd w:w="%s" w:type="dxa"/>' % tw(t.sangria))
-        r.append('<w:tblBorders>%s</w:tblBorders><w:tblLayout w:type="fixed"/>' % ''.join(borde_xml(n, comun) for n in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV')))
+        r.append('<w:tblBorders>%s</w:tblBorders><w:tblLayout w:type="fixed"/>'
+                 % ''.join(borde_xml(n, comun) for n in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV')))
         r.append('<w:tblCellMar>%s</w:tblCellMar></w:tblPr>' % s._margen(m0))
         r.append('<w:tblGrid>%s</w:tblGrid>' % ''.join('<w:gridCol w:w="%s"/>' % tw(a) for a in anchos))
         empieza = {(i, c): x for x, i, c in lugar}

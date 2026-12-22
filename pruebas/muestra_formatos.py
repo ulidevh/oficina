@@ -1,10 +1,9 @@
 """Un documento con de todo para probar los otros formatos, y cómo comparar dos documentos ya leídos."""
 import io, os, sys
 R = os.path.dirname(os.path.dirname(os.path.realpath(__file__))); sys.path[:0] = [R, os.path.join(R, 'lib')]
-import docx
-from docx.enum.text import WD_ALIGN_PARAGRAPH as AL, WD_BREAK
+from docx.enum.text import WD_ALIGN_PARAGRAPH as AL
 from docx.oxml import parse_xml
-from docx.shared import Pt, RGBColor
+from docx.shared import RGBColor
 from PIL import Image, ImageDraw
 import documento as D
 import docx_leer
@@ -47,9 +46,11 @@ def completo(tmp):
                T(' H'), T('2', r(vert='subscript')), T('O.')]),
         L(just, [T(RARO)]), L(fondo, [T('Con fondo y raya')]),
         L(st('heading 2'), [T('Listas')]),
-        L(li(num), [T('uno')]), L(li(num, 1), [T('uno a')]), L(li(num, 1), [T('uno b')]), L(li(num), [T('dos')]), L('', [T('En medio')]), L(li(num), [T('tres')]),
+        L(li(num), [T('uno')]), L(li(num, 1), [T('uno a')]), L(li(num, 1), [T('uno b')]), L(li(num), [T('dos')]), L('', [T('En medio')]),
+              L(li(num), [T('tres')]),
         L(li(vin), [T('punto')]), L(li(vin, 1), [T('subpunto')]), L(li(otra), [T('romano')]), L(li(tarea), [T('hecha')]),
-        L('', [T('Ver '), T('el sitio', r(color='1A5FB4', u=1), d.enlace('https://ejemplo.mx/a?b=1&c=2')), T(' y la nota'), ('￼', '', nota, None), T(' y un comentario'), ('￼', '', com, None), T('.')]),
+        L('', [T('Ver '), T('el sitio', r(color='1A5FB4', u=1), d.enlace('https://ejemplo.mx/a?b=1&c=2')), T(' y la nota'), ('￼', '', nota, None),
+               T(' y un comentario'), ('￼', '', com, None), T('.')]),
         L(D.cambiar('', 'p', 'jc', {'val': 'center'}), [('￼', '', o, None)]),
         L('', [T('Col A\tCol B\u2028Otro renglón')]),
         L('', [('￼', '', D.Obj('tabla', [_tabla(d)]), None)]),
@@ -78,7 +79,9 @@ def _tabla(d):
     t = d.d.add_table(3, 3)
     e = t._tbl
     e.getparent().remove(e)
-    e.tblPr.append(parse_xml('<w:tblBorders xmlns:w="%s">%s</w:tblBorders>' % (D.W, ''.join('<w:%s w:val="single" w:sz="8" w:space="0" w:color="1A5FB4"/>' % n for n in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV')))))
+    e.tblPr.append(parse_xml('<w:tblBorders xmlns:w="%s">%s</w:tblBorders>'
+                             % (D.W, ''.join('<w:%s w:val="single" w:sz="8" w:space="0" w:color="1A5FB4"/>' % n
+                                             for n in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV')))))
     for i in range(3):
         for j in range(3): t.cell(i, j).text = '%s%d' % ('ABC'[j], i + 1)
     a = t.cell(0, 0).merge(t.cell(0, 1))
@@ -129,7 +132,8 @@ def huella(doc, sin=(), estilos=True):
                 for f in b.filas:
                     r.append((n, 'FILA', f.titulo))
                     for c in f.celdas:
-                        r.append((n, 'CELDA', c.cols, c.filas, c.fondo, c.valign, [c.bordes.get(l) and (c.bordes[l][0], round(c.bordes[l][1], 1), c.bordes[l][2]) for l in LADOS]))
+                        r.append((n, 'CELDA', c.cols, c.filas, c.fondo, c.valign,
+                                  [c.bordes.get(l) and (c.bordes[l][0], round(c.bordes[l][1], 1), c.bordes[l][2]) for l in LADOS]))
                         ver(c.bloques, n + 1)
             else: par(b, n)
     ver(doc.bloques, 0)

@@ -32,7 +32,8 @@ def css_letra(d):
     r = []
     if 'b' in d: r.append('font-weight:' + ('bold' if d['b'] else 'normal'))
     if 'i' in d: r.append('font-style:' + ('italic' if d['i'] else 'normal'))
-    if 'u' in d or 'strike' in d: r.append('text-decoration:' + (' '.join(k for k, v in (('underline', d.get('u')), ('line-through', d.get('strike'))) if v) or 'none'))
+    if 'u' in d or 'strike' in d: r.append('text-decoration:'
+                                           + (' '.join(k for k, v in (('underline', d.get('u')), ('line-through', d.get('strike'))) if v) or 'none'))
     if 'caps' in d: r.append('text-transform:' + ('uppercase' if d['caps'] else 'none'))
     if 'smallCaps' in d: r.append('font-variant:' + ('small-caps' if d['smallCaps'] else 'normal'))
     if 'sz' in d: r.append('font-size:%spt' % n(d['sz']))
@@ -44,7 +45,8 @@ def css_letra(d):
     return ';'.join(r)
 
 
-def css_borde(b): return '%spt %s #%s' % (n(max(b[1], .5 if b[0] != 'double' else 2.25)), {'single': 'solid'}.get(b[0], b[0]), b[2] or '000000') if b else 'none'
+def css_borde(b): return '%spt %s #%s' % (n(max(b[1], .5 if b[0] != 'double' else 2.25)), {'single': 'solid'}.get(b[0], b[0]), b[2]
+                                          or '000000') if b else 'none'
 
 
 def css_parrafo(d, lista=False):
@@ -83,7 +85,8 @@ class Escritor:
         s.notas, s.clases, s.ids = [], {}, {}
         s.lugar = lambda ancla: '#' + ancla                   # en un libro el ancla puede estar en otro capítulo
         s.puestas = set()
-        for i, k in enumerate(doc.estilos): s.clases[k] = 'e-' + (re.sub('[^a-z0-9]+', '-', doc.estilos[k].nombre.lower()).strip('-') or 'x') + ('' if k == 'Normal' else '-%d' % i)
+        for i, k in enumerate(doc.estilos): s.clases[k] = 'e-' + (re.sub('[^a-z0-9]+', '-', doc.estilos[k].nombre.lower()).strip('-') or 'x') + (''
+                if k == 'Normal' else '-%d' % i)
 
     def css(s):
         h, r = s.doc.hoja, []
@@ -91,8 +94,10 @@ class Escritor:
         r.append('@page { size: %spt %spt; margin: %spt %spt %spt %spt; }\n' % tuple(n(v) for v in (h.w, h.h, h.arriba, h.der, h.abajo, h.izq)))
         for k, c in s.clases.items():
             e = s.doc.estilos[k]
-            p = css_parrafo({**PARRAFO, **e.p, 'bordes': e.p.get('bordes', ())} if e.p.get('bordes') else {x: v for x, v in {**PARRAFO, **e.p}.items() if x != 'bordes'})
-            r.append('.%s { %s; %s; }\n' % (c, p, css_letra({**{x: v for x, v in LETRA.items() if x != 'fondo'}, **{x: v for x, v in e.f.items() if v is not None}})))
+            p = css_parrafo({**PARRAFO, **e.p, 'bordes': e.p.get('bordes', ())} if e.p.get('bordes')
+                            else {x: v for x, v in {**PARRAFO, **e.p}.items() if x != 'bordes'})
+            r.append('.%s { %s; %s; }\n' % (c, p, css_letra({**{x: v for x, v in LETRA.items() if x != 'fondo'},
+                                                             **{x: v for x, v in e.f.items() if v is not None}})))
         return ''.join(r)
 
     def ancla(s, nombre):
@@ -154,7 +159,8 @@ class Escritor:
         if not d:
             s.doc.pierde('algunas imágenes en formatos que no se ven en la web (EMF, WMF)')
             return escape('[%s]' % (x.alt or 'Imagen'))
-        flota = {'left': ';float:left;margin-right:9pt', 'right': ';float:right;margin-left:9pt'}.get(x.lugar['h'][2] if x.lugar and not x.lugar['detras'] else '', '')
+        flota = {'left': ';float:left;margin-right:9pt', 'right': ';float:right;margin-left:9pt'}.get(x.lugar['h'][2] if x.lugar and not x.lugar['detras']
+                else '', '')
         return '<img src="%s" alt="%s" style="width:%spt%s"/>' % (escape(s.foto(d, t)), escape(x.alt), n(x.w), flota)
 
     # ----- bloques -----
@@ -197,11 +203,13 @@ class Escritor:
         if et == 'ol': at = ' value="%d"' % b.numero
         c = s._css(b, junto, True)
         if et == 'ol' and v.formato in TIPO_OL and marca == contar(b.numero, v.formato) + '.':
-            c.append('list-style-type:' + {'1': 'decimal', 'a': 'lower-alpha', 'A': 'upper-alpha', 'i': 'lower-roman', 'I': 'upper-roman'}[TIPO_OL[v.formato]])
+            c.append('list-style-type:' + {'1': 'decimal', 'a': 'lower-alpha', 'A': 'upper-alpha', 'i': 'lower-roman',
+                                           'I': 'upper-roman'}[TIPO_OL[v.formato]])
         elif marca in ('•', '◦', '▪'): c.append('list-style-type:' + {'•': 'disc', '◦': 'circle', '▪': 'square'}[marca])
         elif marca: c.append('list-style-type:"%s "' % re.sub(r'[\\"\n<>&]', lambda m: '\\%x ' % ord(m[0]), marca))
         else: c.append('list-style-type:none')
-        r.append('<li class="%s"%s style="%s">%s' % (s.clases.get(b.estilo, s.clases.get('Normal', '')), at, escape(';'.join(c)), s.partes(b, [x for x in b.partes if not isinstance(x, Salto)])))
+        r.append('<li class="%s"%s style="%s">%s' % (s.clases.get(b.estilo, s.clases.get('Normal', '')), at, escape(';'.join(c)),
+                                                     s.partes(b, [x for x in b.partes if not isinstance(x, Salto)])))
 
     def _css(s, b, junto=(False, False), lista=False):
         e = s._estilo(b)
@@ -216,7 +224,8 @@ class Escritor:
         e = s._estilo(b)
         t = 'h%d' % min(e.titulo, 6) if e.titulo else {'title': 'h1', 'quote': 'blockquote', 'intense quote': 'blockquote'}.get(e.nombre.lower(), 'p')
         c = ';'.join(s._css(b, junto))
-        at = ' class="%s"%s%s' % (s.clases.get(b.estilo, s.clases['Normal'] if 'Normal' in s.clases else ''), ' style="%s"' % escape(c) if c else '', ' dir="rtl"' if b.p.get('rtl') else '')
+        at = ' class="%s"%s%s' % (s.clases.get(b.estilo, s.clases['Normal'] if 'Normal' in s.clases else ''), ' style="%s"' % escape(c) if c else '',
+                                  ' dir="rtl"' if b.p.get('rtl') else '')
         r, trozo, primero = ['<hr class="salto"/>\n'] if b.p.get('salto') else [], [], True
         for x in b.partes + [None]:
             if x is not None and not isinstance(x, Salto):
@@ -228,7 +237,8 @@ class Escritor:
         return ''.join(r)
 
     def tabla(s, t):
-        c = 'width:%spt' % n(sum(t.anchos)) + {'center': ';margin-left:auto;margin-right:auto', 'right': ';margin-left:auto;margin-right:0'}.get(t.jc, ';margin-left:%spt' % n(t.sangria) if t.sangria > 0 else '')
+        c = 'width:%spt' % n(sum(t.anchos)) + {'center': ';margin-left:auto;margin-right:auto', 'right': ';margin-left:auto;margin-right:0'}.get(t.jc,
+                ';margin-left:%spt' % n(t.sangria) if t.sangria > 0 else '')
         tot = sum(t.anchos) or 1
         r = ['<table style="%s"><colgroup>%s</colgroup>' % (c, ''.join('<col style="width:%s%%"/>' % n(a * 100 / tot) for a in t.anchos))]
         cab = 0
@@ -239,13 +249,15 @@ class Escritor:
             elif i == cab: r.append('</thead><tbody>')
             r.append('<tr%s>' % (' style="height:%spt"' % n(f.alto) if f.alto else ''))
             for x in f.celdas:
-                st = ['vertical-align:' + {'center': 'middle'}.get(x.valign, x.valign), 'padding:' + ' '.join(n(max(v, 0)) + 'pt' for v in (x.margen[0], x.margen[3], x.margen[2], x.margen[1]))]
+                st = ['vertical-align:' + {'center': 'middle'}.get(x.valign, x.valign), 'padding:'
+                      + ' '.join(n(max(v, 0)) + 'pt' for v in (x.margen[0], x.margen[3], x.margen[2], x.margen[1]))]
                 b = [css_borde(x.bordes.get(l)) for l in LADOS]
                 if len(set(b)) == 1: st.append('border:' + b[0])
                 else: st += ['border-%s:%s' % (LADO_WORD[l], v) for l, v in zip(LADOS, b)]
                 if x.fondo: st.append('background-color:#' + x.fondo)
                 e = 'th' if i < cab else 'td'
-                r.append('<%s%s%s style="%s">%s</%s>' % (e, ' colspan="%d"' % x.cols if x.cols > 1 else '', ' rowspan="%d"' % x.filas if x.filas > 1 else '', escape(';'.join(st)), s.bloques(x.bloques).strip(), e))
+                r.append('<%s%s%s style="%s">%s</%s>' % (e, ' colspan="%d"' % x.cols if x.cols > 1 else '', ' rowspan="%d"' % x.filas if x.filas > 1 else '',
+                                                         escape(';'.join(st)), s.bloques(x.bloques).strip(), e))
             r.append('</tr>')
         return ''.join(r) + '</tbody></table>'
 
@@ -267,12 +279,15 @@ class Escritor:
         for p, trozos in sin_numeros(bloques or []):
             t = [s.partes(p, x) for x in trozos]
             c = ';'.join(s._css(p))
-            r.append('<div class="linea %s"%s>%s</div>' % (s.clases.get(p.estilo, ''), ' style="%s"' % escape(c) if c else '', ''.join('<span>%s</span>' % x for x in t)))
+            r.append('<div class="linea %s"%s>%s</div>' % (s.clases.get(p.estilo, ''), ' style="%s"' % escape(c) if c else '',
+                                                           ''.join('<span>%s</span>' % x for x in t)))
         return '<%s>%s</%s>\n' % (tag, ''.join(r), tag) if r else ''
 
 
 def _titulo(doc, nombre):
-    return doc.titulo.strip() or next((p.texto.strip() for p in parrafos(doc.bloques) if p.estilo in doc.estilos and (doc.estilos[p.estilo].titulo or doc.estilos[p.estilo].nombre.lower() == 'title') and p.texto.strip()), '') or nombre or 'Documento'
+    return doc.titulo.strip() or next((p.texto.strip() for p in parrafos(doc.bloques) if p.estilo in doc.estilos
+                                       and (doc.estilos[p.estilo].titulo or doc.estilos[p.estilo].nombre.lower() == 'title') and p.texto.strip()),
+                                      '') or nombre or 'Documento'
 
 
 def _idioma(doc): return doc.idioma if re.fullmatch('[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*', doc.idioma or '') else 'es'
@@ -282,7 +297,8 @@ def _primero(d): return d.get('primera') or d.get('normal')
 def html(doc, nombre=''):
     """Los bytes de una página web que no necesita ningún otro archivo."""
     e = Escritor(doc, lambda d, t: 'data:%s;base64,%s' % (MIME[t], base64.b64encode(d).decode()))
-    c = e.marginal(_primero(doc.encabezados), 'header') + '<main>\n' + e.bloques(doc.bloques) + '</main>\n' + e.pie_notas() + e.marginal(_primero(doc.pies), 'footer')
+    c = e.marginal(_primero(doc.encabezados), 'header') + '<main>\n' + e.bloques(doc.bloques) + '</main>\n' + e.pie_notas() + e.marginal(_primero(doc.pies),
+            'footer')
     return ('<!DOCTYPE html>\n<html lang="%s">\n<head>\n<meta charset="utf-8"/>\n<meta name="viewport" content="width=device-width, initial-scale=1"/>\n<title>%s</title>\n<style>\n%s</style>\n</head>\n<body>\n%s</body>\n</html>\n'
             % (_idioma(doc), escape(_titulo(doc, nombre)), e.css(), c)).encode()
 
@@ -321,23 +337,28 @@ def epub(doc, nombre=''):
     archivos = []
     for i, c in enumerate(caps):
         e.lugar = lambda a, i=i: ('#' if donde.get(a, i) == i else 'cap%d.xhtml#' % (donde[a] + 1)) + a
-        t = (e.marginal(_primero(doc.encabezados), 'header') if i == 0 else '') + e.bloques(c) + e.pie_notas() + (e.marginal(_primero(doc.pies), 'footer') if i == len(caps) - 1 else '')
+        t = (e.marginal(_primero(doc.encabezados), 'header') if i == 0 else '') + e.bloques(c) + e.pie_notas() + (e.marginal(_primero(doc.pies), 'footer')
+                if i == len(caps) - 1 else '')
         for a in re.findall(r'href="(?:cap\d+\.xhtml)?#(m\d+-[^"]*)"', t):
             if a not in donde: t = re.sub(r'<a href="#%s">(.*?)</a>' % re.escape(a), r'\1', t, flags=re.S)       # enlaces a marcadores que no existen
         archivos.append(('cap%d.xhtml' % (i + 1), XHTML.format(l=idioma, t=escape(next((x[1] for x in entradas if x[2] == i), titulo)), c=t)))
     entradas = entradas or [(1, titulo, 0, '')]
     enlace = lambda x: 'cap%d.xhtml%s' % (x[2] + 1, '#' + x[3] if x[3] else '')
-    nav = '<nav epub:type="toc" id="toc" role="doc-toc">\n<h1>Contenido</h1>\n%s\n</nav>\n' % _arbol(entradas, lambda x: '<li><a href="%s">%s</a>' % (enlace(x), escape(x[1])), '<ol>', '</ol>', '</li>')
+    nav = '<nav epub:type="toc" id="toc" role="doc-toc">\n<h1>Contenido</h1>\n%s\n</nav>\n' % _arbol(entradas, lambda x: '<li><a href="%s">%s</a>'
+            % (enlace(x), escape(x[1])), '<ol>', '</ol>', '</li>')
     puntos = iter(range(1, len(entradas) + 1))
-    ncx = _arbol(entradas, lambda x: '<navPoint id="p{0}" playOrder="{0}"><navLabel><text>{1}</text></navLabel><content src="{2}"/>'.format(next(puntos), escape(x[1]), enlace(x)), '', '', '</navPoint>')
+    ncx = _arbol(entradas, lambda x: '<navPoint id="p{0}" playOrder="{0}"><navLabel><text>{1}</text></navLabel><content src="{2}"/>'.format(next(puntos),
+            escape(x[1]), enlace(x)), '', '', '</navPoint>')
     ident = 'urn:uuid:' + str(uuid.uuid4())
     ahora = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-    man = ['<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>', '<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>', '<item id="css" href="estilo.css" media-type="text/css"/>']
+    man = ['<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>',
+           '<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>', '<item id="css" href="estilo.css" media-type="text/css"/>']
     man += ['<item id="c%d" href="%s" media-type="application/xhtml+xml"/>' % (i + 1, a) for i, (a, _) in enumerate(archivos)]
     man += ['<item id="i%d" href="%s" media-type="%s"/>' % (i + 1, a, MIME[t]) for i, (a, _, t) in enumerate(imagenes.values())]
     opf = ('<?xml version="1.0" encoding="UTF-8"?>\n<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id" xml:lang="{l}">\n<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">\n'
            '<dc:identifier id="id">{i}</dc:identifier>\n<dc:title>{t}</dc:title>\n<dc:language>{l}</dc:language>\n{a}<meta property="dcterms:modified">{h}</meta>\n</metadata>\n<manifest>\n{m}\n</manifest>\n<spine toc="ncx">\n{s}\n</spine>\n</package>\n'
-           ).format(l=idioma, i=ident, t=escape(titulo), a='<dc:creator>%s</dc:creator>\n' % escape(doc.autor) if doc.autor.strip() else '', h=ahora, m='\n'.join(man), s='\n'.join('<itemref idref="c%d"/>' % (i + 1) for i in range(len(archivos))))
+           ).format(l=idioma, i=ident, t=escape(titulo), a='<dc:creator>%s</dc:creator>\n' % escape(doc.autor) if doc.autor.strip() else '', h=ahora,
+                    m='\n'.join(man), s='\n'.join('<itemref idref="c%d"/>' % (i + 1) for i in range(len(archivos))))
     toc = ('<?xml version="1.0" encoding="UTF-8"?>\n<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1" xml:lang="%s">\n<head><meta name="dtb:uid" content="%s"/></head>\n<docTitle><text>%s</text></docTitle>\n<navMap>%s</navMap>\n</ncx>\n'
            % (idioma, ident, escape(titulo), ncx))
     css = re.sub(r'max-width: [\d.]+pt; ', '', re.sub('@page[^\n]*\n', '', e.css()))
@@ -380,7 +401,8 @@ def txt(doc, nombre=''):
                 if x.f.get('vanish'): continue
                 t.append(x.texto.replace('\u00ad', '').replace('\u2011', '-'))
                 u = url_buena(x.url)
-                if u and u[0] != '#' and x is next((y for y in reversed(partes) if getattr(y, 'url', '') == x.url), x) and re.sub('^(mailto:|https?://)|/$', '', u) not in ''.join(
+                if u and u[0] != '#' and x is next((y for y in reversed(partes) if getattr(y, 'url', '') == x.url), x) and re.sub('^(mailto:|https?://)|/$',
+                        '', u) not in ''.join(
                         y.texto for y in partes if isinstance(y, Corrida) and y.url == x.url): t.append(' <%s>' % u)
             elif isinstance(x, Imagen): t.append('[Imagen%s]' % (': ' + x.alt if x.alt else ''))
             elif isinstance(x, Nota):

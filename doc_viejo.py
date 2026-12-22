@@ -5,21 +5,24 @@ tabla (`0Table` o `1Table`) tiene la tabla de piezas, que da el orden del texto,
 import re, struct, zlib
 from bisect import bisect_right
 from intermedio import (LETRA, MAX_CELDAS, PARRAFO, SIMBOLOS, Ancla, Campo, Comentario, Doc, Estilo, Imagen, Lista, Nivel, NoSeAbre, Nota, Parrafo, Salto,
-                        Tabla, agrega, dib_a_png, limpio, numerar, parrafos, puntos_de, recortar, sin_espacio, tipo_de_campo, tipo_imagen, unir_filas, url_de_campo,
+                        agrega, dib_a_png, limpio, numerar, parrafos, puntos_de, recortar, sin_espacio, tipo_de_campo, tipo_imagen, unir_filas, url_de_campo,
                         wmf_con_medida)
 
 MAX_IMAGEN = 60 * 1024 * 1024
 FIN = 0xfffffffe
-ICO = (None, '000000', '0000FF', '00FFFF', '00FF00', 'FF00FF', 'FF0000', 'FFFF00', 'FFFFFF', '000080', '008080', '008000', '800080', '800000', '808000', '808080', 'C0C0C0')
+ICO = (None, '000000', '0000FF', '00FFFF', '00FF00', 'FF00FF', 'FF0000', 'FFFF00', 'FFFFFF', '000080', '008080', '008000', '800080', '800000', '808000',
+       '808080', 'C0C0C0')
 NFC = {0: 'decimal', 1: 'upperRoman', 2: 'lowerRoman', 3: 'upperLetter', 4: 'lowerLetter', 22: 'decimalZero', 23: 'bullet', 255: 'none'}
 # Nombre en Word de los estilos incorporados: en el archivo pueden venir en otro idioma
-STI = {0: 'Normal', **{i: 'heading %d' % i for i in range(1, 10)}, **{18 + i: 'toc %d' % i for i in range(1, 10)}, 29: 'footnote text', 31: 'header', 32: 'footer', 34: 'caption', 43: 'endnote text',
+STI = {0: 'Normal', **{i: 'heading %d' % i for i in range(1, 10)}, **{18 + i: 'toc %d' % i for i in range(1, 10)}, 29: 'footnote text', 31: 'header',
+       32: 'footer', 34: 'caption', 43: 'endnote text',
        62: 'Title', 66: 'Body Text', 74: 'Subtitle', 179: 'List Paragraph', 180: 'Quote', 181: 'Intense Quote'}
 # Lugar de cada tabla en el FIB
 STSH, FND_REF, FND_TXT, AND_REF, AND_TXT, SED, HDD, CHPX, PAPX, FFN, BKMK, BKF, DOP, CLX = 1, 2, 3, 4, 5, 6, 11, 12, 13, 15, 21, 22, 31, 33
 AUTORES, SPA, SPA_HDR, END_REF, END_TXT, DGG, TXBX, LST, LFO = 36, 40, 41, 46, 47, 50, 56, 73, 74
 LARGO = {0: 1, 1: 1, 2: 2, 3: 4, 4: 2, 5: 2, 7: 3}
-IDIOMA = {0x0c0a: 'es-ES', 0x040a: 'es-ES', 0x080a: 'es-MX', 0x0409: 'en-US', 0x0809: 'en-GB', 0x040c: 'fr-FR', 0x0407: 'de-DE', 0x0410: 'it-IT', 0x0416: 'pt-BR', 0x0816: 'pt-PT'}
+IDIOMA = {0x0c0a: 'es-ES', 0x040a: 'es-ES', 0x080a: 'es-MX', 0x0409: 'en-US', 0x0809: 'en-GB', 0x040c: 'fr-FR', 0x0407: 'de-DE', 0x0410: 'it-IT',
+          0x0416: 'pt-BR', 0x0816: 'pt-PT'}
 
 
 def u8(b, o): return b[o]
@@ -136,7 +139,8 @@ def _trama(ipat, frente, fondo):
     """Color liso más parecido a una trama de Word."""
     if ipat in (0, 0xffff): return fondo
     if ipat == 1: return frente or '000000'
-    k = {2: .05, 3: .1, 4: .2, 5: .25, 6: .3, 7: .4, 8: .5, 9: .6, 10: .7, 11: .75, 12: .8, 13: .9, 35: .025, 36: .075, 37: .125, 38: .15, 39: .175, 40: .225}.get(ipat, .25)
+    k = {2: .05, 3: .1, 4: .2, 5: .25, 6: .3, 7: .4, 8: .5, 9: .6, 10: .7, 11: .75, 12: .8, 13: .9, 35: .025, 36: .075, 37: .125, 38: .15, 39: .175,
+         40: .225}.get(ipat, .25)
     a, b = frente or '000000', fondo or 'FFFFFF'
     return ''.join('%02X' % round(int(a[i:i + 2], 16) * k + int(b[i:i + 2], 16) * (1 - k)) for i in (0, 2, 4))
 
@@ -505,7 +509,8 @@ class _Lector:
         cambios = sprms(d)
         for x, o in cambios:
             if x == 0x4600: istd = u16(o, 0)
-            elif x in (0x6646, 0x6645) and u32(o, 0) + 2 < len(s.data): cambios = cambios + sprms(s.data[u32(o, 0) + 2:u32(o, 0) + 2 + u16(s.data, u32(o, 0))])
+            elif x in (0x6646, 0x6645) and u32(o, 0) + 2 < len(s.data): cambios = cambios + sprms(s.data[u32(o, 0) + 2:u32(o, 0) + 2
+                    + u16(s.data, u32(o, 0))])
         p0, f0 = s.estilo(istd)
         p = s._parrafo(cambios, dict(p0))
         ultimo = s.texto[b - 1]
@@ -642,7 +647,8 @@ class _Lector:
                 s._pon((SIMBOLOS.get(x) or (chr(ord(x) - 0xf000) if '\uf020' <= x <= '\uf0ff' else x)) * len(t), f)
             elif k > '\x1f' or k == '\t':
                 n = next((x for x in cambios if x[0] == 0x4a4f), None)
-                if n and u16(n[1], 0) < len(s.fuentes) and s.fuentes[u16(n[1], 0)][1]: t = ''.join(SIMBOLOS.get(chr(0xf000 + ord(x)) if x < '\u0100' else x, x) for x in t)
+                if n and u16(n[1], 0) < len(s.fuentes) and s.fuentes[u16(n[1], 0)][1]: t = ''.join(SIMBOLOS.get(chr(0xf000 + ord(x)) if x < '\u0100' else x,
+                        x) for x in t)
                 s._pon(t.encode('utf-16-le', 'surrogatepass').decode('utf-16-le', 'replace'), f)
 
     def _pon(s, t, f): agrega(s.c['partes'], t, f, next((x['url'] for x in reversed(s.c['campos']) if x['url']), ''))
@@ -682,7 +688,8 @@ class _Lector:
         t = s.fib(txt)
         t = struct.unpack('<%dI' % (len(t) // 4), t[:len(t) // 4 * 4])
         s._datos_ref = d
-        return {cp: (desde + t[i], desde + t[i + 1]) for i, cp in enumerate(cps[:len(d)]) if i + 1 < len(t) and t[i] <= t[i + 1] and desde + t[i + 1] <= len(s.texto)}
+        return {cp: (desde + t[i], desde + t[i + 1]) for i, cp in enumerate(cps[:len(d)]) if i + 1 < len(t) and t[i] <= t[i + 1] and desde
+                + t[i + 1] <= len(s.texto)}
 
     # ----- imágenes -----
     @staticmethod
@@ -806,7 +813,8 @@ class _Lector:
                 num = lambda k, o=0: op[k] if isinstance(op.get(k), int) else o
                 rh = {0: 'margin', 1: 'page', 2: 'column', 3: 'character'}.get(num(912, (g >> 1 & 3)), 'column')
                 rv = {0: 'margin', 1: 'page', 2: 'paragraph', 3: 'line'}.get(num(914, (g >> 3 & 3)), 'paragraph')
-                lugar = {'h': (rh, x0 / 20, {1: 'left', 2: 'center', 3: 'right'}.get(num(911), '')), 'v': (rv, y0 / 20, {1: 'top', 2: 'center', 3: 'bottom'}.get(num(913), '')), 'detras': bool(g >> 14 & 1)}
+                lugar = {'h': (rh, x0 / 20, {1: 'left', 2: 'center', 3: 'right'}.get(num(911), '')),
+                         'v': (rv, y0 / 20, {1: 'top', 2: 'center', 3: 'bottom'}.get(num(913), '')), 'detras': bool(g >> 14 & 1)}
                 if len(ops) > 1: lugar = None                   # las de un grupo quedan en el renglón, a su tamaño natural
                 s._pone(s._blip(s.fib(DGG), s.almacen[pib - 1], w, h), *((w, h) if lugar else (0, 0)), op, lugar)
                 hizo = True
@@ -827,7 +835,8 @@ class _Lector:
         props = []
         for x in seds:
             fc = i32(x, 2)
-            r = {'w': 612.0, 'h': 792.0, 'izq': 90.0, 'der': 90.0, 'arriba': 72.0, 'abajo': 72.0, 'enc': 36.0, 'pie': 36.0, 'columnas': 1, 'bkc': 2, 'primera': False}
+            r = {'w': 612.0, 'h': 792.0, 'izq': 90.0, 'der': 90.0, 'arriba': 72.0, 'abajo': 72.0, 'enc': 36.0, 'pie': 36.0, 'columnas': 1, 'bkc': 2,
+                 'primera': False}
             if 0 <= fc < len(s.w) - 2:
                 for c, o in sprms(s.w[fc + 2:fc + 2 + u16(s.w, fc)]):
                     k = {0xb01f: 'w', 0xb020: 'h', 0xb021: 'izq', 0xb022: 'der', 0x9023: 'arriba', 0x9024: 'abajo', 0xb017: 'enc', 0xb018: 'pie'}.get(c)
@@ -848,7 +857,8 @@ class _Lector:
         t = struct.unpack('<%dI' % (len(b) // 4), b[:len(b) // 4 * 4])
         dop = s.fib(DOP)
         pares = bool(dop and dop[0] & 1)
-        zonas = ((s.doc.encabezados, 'pares'), (s.doc.encabezados, 'normal'), (s.doc.pies, 'pares'), (s.doc.pies, 'normal'), (s.doc.encabezados, 'primera'), (s.doc.pies, 'primera'))
+        zonas = ((s.doc.encabezados, 'pares'), (s.doc.encabezados, 'normal'), (s.doc.pies, 'pares'), (s.doc.pies, 'normal'), (s.doc.encabezados, 'primera'),
+                 (s.doc.pies, 'primera'))
         for k, (d, n) in enumerate(zonas):
             if 6 + k + 1 >= len(t) or n == 'pares' and not pares or n == 'primera' and not primera: continue
             a, b = t[6 + k], t[7 + k]
@@ -908,7 +918,8 @@ class _Lector:
             if not p.lista or p.lista[0] in vistas: continue
             l = s.doc.listas[p.lista[0]]
             vistas.add(p.lista[0])
-            if p.lista[1] and not l.inicios and not any(s.doc.listas[k].grupo == l.grupo for k in vistas - {p.lista[0]}): l.inicios = {0: l.niveles[0].inicio + 1}
+            if p.lista[1] and not l.inicios and not any(s.doc.listas[k].grupo == l.grupo for k in vistas - {p.lista[0]}): l.inicios = {0: l.niveles[0].inicio
+                    + 1}
 
     def _comentarios(s, desde):
         x = s._subtextos(AND_REF, AND_TXT, 30, desde)

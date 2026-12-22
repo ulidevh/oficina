@@ -1,28 +1,35 @@
 """Leer y escribir OpenDocument de texto (.odt) con el modelo neutro. Sin GTK y sin programas externos."""
-import io, re, zipfile
+import functools, io, re, zipfile
 from html import escape
 from lxml import etree
 from intermedio import (LADOS, LADO_WORD, LETRA, MAX_CELDAS, MIME, PARRAFO, Ancla, Campo, Celda, Comentario, Corrida, Doc, Estilo, Fila, Imagen,
-                        Lista, Nivel, NoSeAbre, Nota, Parrafo, SIMBOLOS, Salto, Tabla, Zip, a_png, agrega, color, diferencia, leer_xml, limpio, numerar, puntos_de,
+                        Lista, Nivel, NoSeAbre, Nota, Parrafo, SIMBOLOS, Salto, Tabla, Zip, a_png, agrega, color, diferencia, leer_xml, limpio, numerar,
+                        puntos_de,
                         recortar, rejilla, sin_espacio, tipo_imagen, url_buena)
 
 U = 'urn:oasis:names:tc:opendocument:xmlns:'
-NS = {'office': U + 'office:1.0', 'style': U + 'style:1.0', 'text': U + 'text:1.0', 'table': U + 'table:1.0', 'draw': U + 'drawing:1.0', 'fo': U + 'xsl-fo-compatible:1.0',
-      'svg': U + 'svg-compatible:1.0', 'xlink': 'http://www.w3.org/1999/xlink', 'dc': 'http://purl.org/dc/elements/1.1/', 'meta': U + 'meta:1.0', 'number': U + 'datastyle:1.0'}
+NS = {'office': U + 'office:1.0', 'style': U + 'style:1.0', 'text': U + 'text:1.0', 'table': U + 'table:1.0', 'draw': U + 'drawing:1.0', 'fo': U
+      + 'xsl-fo-compatible:1.0',
+      'svg': U + 'svg-compatible:1.0', 'xlink': 'http://www.w3.org/1999/xlink', 'dc': 'http://purl.org/dc/elements/1.1/', 'meta': U + 'meta:1.0', 'number': U
+      + 'datastyle:1.0'}
 ESPACIOS = ' '.join('xmlns:%s="%s"' % x for x in NS.items())
 TIPO = 'application/vnd.oasis.opendocument.text'
 GENERADOR = 'Oficina'
 
 # Nombres de estilo: el de Word <-> el de OpenDocument
-NOMBRES = {'normal': 'Standard', 'title': 'Title', 'subtitle': 'Subtitle', 'quote': 'Quotations', 'body text': 'Text body', 'list paragraph': 'List Paragraph', 'header': 'Header',
-           'footer': 'Footer', 'footnote text': 'Footnote', 'endnote text': 'Endnote', 'caption': 'Caption', **{'heading %d' % i: 'Heading %d' % i for i in range(1, 10)}}
+NOMBRES = {'normal': 'Standard', 'title': 'Title', 'subtitle': 'Subtitle', 'quote': 'Quotations', 'body text': 'Text body',
+           'list paragraph': 'List Paragraph', 'header': 'Header',
+           'footer': 'Footer', 'footnote text': 'Footnote', 'endnote text': 'Endnote', 'caption': 'Caption',
+           **{'heading %d' % i: 'Heading %d' % i for i in range(1, 10)}}
 DE_ODT = {v.lower(): k for k, v in NOMBRES.items()}
 FORMATO = {'decimal': '1', 'lowerLetter': 'a', 'upperLetter': 'A', 'lowerRoman': 'i', 'upperRoman': 'I', 'decimalZero': '1', 'none': ''}
 DE_FORMATO = {'1': 'decimal', 'a': 'lowerLetter', 'A': 'upperLetter', 'i': 'lowerRoman', 'I': 'upperRoman', '': 'none'}
-REL_H = {'page': 'page', 'margin': 'page-content', 'leftMargin': 'page-start-margin', 'rightMargin': 'page-end-margin', 'column': 'paragraph', 'character': 'char'}
+REL_H = {'page': 'page', 'margin': 'page-content', 'leftMargin': 'page-start-margin', 'rightMargin': 'page-end-margin', 'column': 'paragraph',
+         'character': 'char'}
 REL_V = {'page': 'page', 'margin': 'page-content', 'paragraph': 'paragraph', 'line': 'line', 'topMargin': 'page', 'bottomMargin': 'page'}
 
 
+@functools.cache
 def q(n):
     p, _, x = n.partition(':')
     return '{%s}%s' % (NS[p], x)
@@ -83,8 +90,12 @@ def props_parrafo(d, p):
     if 'rtl' in d: r['style:writing-mode'] = 'rl-tb' if d['rtl'] else 'lr-tb'
     if 'tabs' in d:
         r['style:tab-stop-distance'] = '36pt'
-        h = '<style:tab-stops>%s</style:tab-stops>' % ''.join('<style:tab-stop%s/>' % atr({'style:position': pt(t[0] - (0 if not p.get('izq') else p['izq'])), 'style:type': {'decimal': 'char'}.get(t[1], t[1]),
-                                                              'style:char': ',' if t[1] == 'decimal' else None, 'style:leader-style': {'.': 'dotted', '-': 'dash', '_': 'solid'}.get(t[2]), 'style:leader-text': t[2] or None}) for t in d['tabs'])
+        h = '<style:tab-stops>%s</style:tab-stops>' % ''.join('<style:tab-stop%s/>'
+                                                              % atr({'style:position': pt(t[0] - (0 if not p.get('izq') else p['izq'])),
+                                                                     'style:type': {'decimal': 'char'}.get(t[1], t[1]),
+                                                              'style:char': ',' if t[1] == 'decimal' else None,
+                                                                     'style:leader-style': {'.': 'dotted', '-': 'dash', '_': 'solid'}.get(t[2]),
+                                                                     'style:leader-text': t[2] or None}) for t in d['tabs'])
     return r, h
 
 
@@ -114,7 +125,8 @@ class _Escritor:
         k = familia, cuerpo, padre, extra
         if k not in s.autos:
             s.autos[k] = '%s%d' % (prefijo or {'paragraph': 'P', 'text': 'T', 'graphic': 'fr'}.get(familia, 'X'), len(s.autos) + 1)
-            s.cuerpo_autos.append('<style:style style:name="%s" style:family="%s"%s%s>%s</style:style>' % (s.autos[k], familia, ' style:parent-style-name="%s"' % padre if padre else '', extra, cuerpo))
+            s.cuerpo_autos.append('<style:style style:name="%s" style:family="%s"%s%s>%s</style:style>'
+                                  % (s.autos[k], familia, ' style:parent-style-name="%s"' % padre if padre else '', extra, cuerpo))
         return s.autos[k]
 
     # ----- texto -----
@@ -141,9 +153,11 @@ class _Escritor:
             u = url_buena(getattr(x, 'url', ''))
             if isinstance(x, Corrida): t = s._span(x.f, base, s.texto(x.texto))
             elif isinstance(x, Imagen): t = s.imagen(x)
-            elif isinstance(x, Campo): t = s._span(x.f, base, '<text:page-number text:select-page="current">1</text:page-number>' if x.tipo == 'pagina' else '<text:page-count>1</text:page-count>')
+            elif isinstance(x, Campo): t = s._span(x.f, base, '<text:page-number text:select-page="current">1</text:page-number>' if x.tipo == 'pagina'
+                                                   else '<text:page-count>1</text:page-count>')
             elif isinstance(x, Ancla): t = '<text:bookmark text:name="%s"/>' % escape(x.nombre)
-            elif isinstance(x, Comentario): t = '<office:annotation><dc:creator>%s</dc:creator>%s</office:annotation>' % (escape(x.autor), ''.join('<text:p>%s</text:p>' % s.texto(l) for l in x.texto.split('\n')))
+            elif isinstance(x, Comentario): t = '<office:annotation><dc:creator>%s</dc:creator>%s</office:annotation>' % (escape(x.autor),
+                    ''.join('<text:p>%s</text:p>' % s.texto(l) for l in x.texto.split('\n')))
             elif isinstance(x, Nota):
                 s.n_nota += 1
                 c = 'endnote' if x.final else 'footnote'
@@ -164,15 +178,18 @@ class _Escritor:
         if x.lugar:
             ancla = 'char'
             (rh, dx, ah), (rv, dy, av), detras = x.lugar['h'], x.lugar['v'], x.lugar.get('detras')
-            g.update({'style:horizontal-rel': REL_H.get(rh, 'paragraph'), 'style:horizontal-pos': ah if ah in ('left', 'center', 'right') else 'from-left', 'style:vertical-rel': REL_V.get(rv, 'paragraph'),
-                      'style:vertical-pos': {'center': 'middle'}.get(av, av) if av in ('top', 'center', 'bottom') else 'from-top', 'style:wrap': 'run-through' if detras else 'parallel', 'style:flow-with-text': 'false'})
+            g.update({'style:horizontal-rel': REL_H.get(rh, 'paragraph'), 'style:horizontal-pos': ah if ah in ('left', 'center', 'right') else 'from-left',
+                      'style:vertical-rel': REL_V.get(rv, 'paragraph'),
+                      'style:vertical-pos': {'center': 'middle'}.get(av, av) if av in ('top', 'center', 'bottom') else 'from-top',
+                      'style:wrap': 'run-through' if detras else 'parallel', 'style:flow-with-text': 'false'})
             if detras: g['style:run-through'] = 'background'
             if rv == 'bottomMargin': dy += s.doc.hoja.h - s.doc.hoja.abajo
             c = {'svg:x': pt(dx) if g['style:horizontal-pos'] == 'from-left' else None, 'svg:y': pt(dy) if g['style:vertical-pos'] == 'from-top' else None}
         else: g.update({'style:vertical-pos': 'top', 'style:vertical-rel': 'baseline'})
         e = s.auto('graphic', '<style:graphic-properties%s/>' % atr(g))
         return '<draw:frame%s><draw:image xlink:href="%s" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>%s</draw:frame>' % (
-            atr({'draw:style-name': e, 'draw:name': 'Imagen %d' % s.n_img, 'text:anchor-type': ancla, **c, 'svg:width': pt(max(x.w, 1)), 'svg:height': pt(max(x.h, 1)), 'draw:z-index': s.n_img}), a, '<svg:desc>%s</svg:desc>' % escape(x.alt) if x.alt else '')
+            atr({'draw:style-name': e, 'draw:name': 'Imagen %d' % s.n_img, 'text:anchor-type': ancla, **c, 'svg:width': pt(max(x.w, 1)),
+                 'svg:height': pt(max(x.h, 1)), 'draw:z-index': s.n_img}), a, '<svg:desc>%s</svg:desc>' % escape(x.alt) if x.alt else '')
 
     # ----- bloques -----
     def bloques(s, bloques):
@@ -200,7 +217,8 @@ class _Escritor:
                     if len(abiertas) < niv: r.append('<text:list-item>')
                     abiertas.append(0)
                 v = s.doc.listas[i].niveles[niv]
-                salta = v.formato not in ('bullet', 'none') and b.numero != (v.inicio if nueva else s.cuenta + 1 if s.nivel == niv else s.cuentas.get(niv, 0) + 1)
+                salta = v.formato not in ('bullet', 'none') and b.numero != (v.inicio if nueva else s.cuenta + 1 if s.nivel == niv else s.cuentas.get(niv, 0)
+                                                                             + 1)
                 r.append('<text:list-item%s>' % (' text:start-value="%d"' % b.numero if salta else ''))
                 if nueva or s.nivel > niv: s.cuentas = {k: x for k, x in getattr(s, 'cuentas', {}).items() if k <= niv}
                 s.cuenta, s.nivel, ult = b.numero, niv, i
@@ -238,9 +256,11 @@ class _Escritor:
             if s.primero:
                 s.primero = False
                 master = ' style:master-page-name="Standard"'
-            n = s.auto('paragraph', '<style:paragraph-properties%s>%s</style:paragraph-properties>' % (atr(a), h) if a or h else '', s.id(estilo), master) if a or h or master else s.id(estilo)
+            n = s.auto('paragraph', '<style:paragraph-properties%s>%s</style:paragraph-properties>' % (atr(a), h) if a or h else '', s.id(estilo),
+                       master) if a or h or master else s.id(estilo)
             c = s.partes(t, base)
-            r.append('<text:h text:style-name="%s" text:outline-level="%d">%s</text:h>' % (n, e.titulo, c) if e.titulo else '<text:p text:style-name="%s">%s</text:p>' % (n, c))
+            r.append('<text:h text:style-name="%s" text:outline-level="%d">%s</text:h>' % (n, e.titulo, c) if e.titulo
+                     else '<text:p text:style-name="%s">%s</text:p>' % (n, c))
             salto = None
         if salto:          # el salto era lo último: lo que sigue empieza en otra hoja
             n = s.auto('paragraph', '<style:paragraph-properties fo:break-before="%s"/>' % ('page' if salto == 'pagina' else 'column'), s.id(estilo))
@@ -252,13 +272,15 @@ class _Escritor:
         n = 'Tabla%d' % s.n_tabla
         ancho = sum(t.anchos)
         libre = s.doc.hoja.util - ancho
-        pr = {'style:width': pt(ancho), 'table:align': {'center': 'center', 'right': 'right'}.get(t.jc, 'margins' if abs(libre) < 1 and not t.sangria else 'left'), 'table:border-model': 'collapsing'}
+        pr = {'style:width': pt(ancho), 'table:align': {'center': 'center', 'right': 'right'}.get(t.jc, 'margins' if abs(libre) < 1 and not t.sangria
+                else 'left'), 'table:border-model': 'collapsing'}
         if t.jc == 'left' and t.sangria: pr['fo:margin-left'] = pt(t.sangria)
         extra = ''
         if s.primero: s.primero, extra = False, ' style:master-page-name="Standard"'
         e = s.auto('table', '<style:table-properties%s/>' % atr(pr), None, extra, 'Ta')
         r = ['<table:table table:name="%s" table:style-name="%s">' % (n, e)]
-        for a in t.anchos: r.append('<table:table-column table:style-name="%s"/>' % s.auto('table-column', '<style:table-column-properties style:column-width="%s"/>' % pt(a), None, '', 'Co'))
+        for a in t.anchos: r.append('<table:table-column table:style-name="%s"/>'
+                                    % s.auto('table-column', '<style:table-column-properties style:column-width="%s"/>' % pt(a), None, '', 'Co'))
         lugar, ocupa = rejilla(t)
         empieza = {(i, c): x for x, i, c in lugar}
         cab = 0
@@ -274,10 +296,13 @@ class _Escritor:
                     continue
                 m = x.margen
                 cp = {'style:vertical-align': {'center': 'middle'}.get(x.valign, x.valign), 'fo:background-color': '#' + x.fondo.lower() if x.fondo else None,
-                      **{'fo:padding-' + LADO_WORD[l]: pt(max(v, 0)) for l, v in zip(LADOS, m)}, **{'fo:border-' + LADO_WORD[l]: borde(x.bordes.get(l)) for l in LADOS}}
+                      **{'fo:padding-' + LADO_WORD[l]: pt(max(v, 0)) for l, v in zip(LADOS, m)},
+                      **{'fo:border-' + LADO_WORD[l]: borde(x.bordes.get(l)) for l in LADOS}}
                 ce = s.auto('table-cell', '<style:table-cell-properties%s/>' % atr(cp), None, '', 'Ce')
-                r.append('<table:table-cell%s>%s</table:table-cell>' % (atr({'table:style-name': ce, 'table:number-columns-spanned': x.cols if x.cols > 1 or x.filas > 1 else None,
-                                                                            'table:number-rows-spanned': x.filas if x.cols > 1 or x.filas > 1 else None, 'office:value-type': 'string'}), s.bloques(x.bloques) or '<text:p/>'))
+                r.append('<table:table-cell%s>%s</table:table-cell>'
+                         % (atr({'table:style-name': ce, 'table:number-columns-spanned': x.cols if x.cols > 1 or x.filas > 1 else None,
+                                                                            'table:number-rows-spanned': x.filas if x.cols > 1 or x.filas > 1 else None,
+                                 'office:value-type': 'string'}), s.bloques(x.bloques) or '<text:p/>'))
             r.append('</table:table-row>')
             if cab and i == cab - 1: r.append('</table:table-header-rows>')
         return ''.join(r) + '</table:table>'
@@ -293,7 +318,8 @@ class _Escritor:
             l = props_letra({x: v for x, v in f.items() if v is not None} if e is n else diferencia(f, base[1], LETRA))
             if f['fuente']: s.fuentes.add(f['fuente'])
             r.append('<style:style%s><style:paragraph-properties%s>%s</style:paragraph-properties><style:text-properties%s/></style:style>' % (
-                atr({'style:name': s.id(s.nombres[k]), 'style:display-name': s.nombres[k], 'style:family': 'paragraph', 'style:parent-style-name': None if e is n else 'Standard',
+                atr({'style:name': s.id(s.nombres[k]), 'style:display-name': s.nombres[k], 'style:family': 'paragraph', 'style:parent-style-name': None
+                     if e is n else 'Standard',
                      'style:default-outline-level': e.titulo or None, 'style:class': 'text'}), atr(a), h, atr(l)))
         r.sort(key=lambda x: 'style:name="Standard"' not in x)
         return ''.join(r)
@@ -305,11 +331,13 @@ class _Escritor:
             for i, v in enumerate(l.niveles[:9]):
                 pos = ('<style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment text:label-followed-by="listtab" fo:text-indent="%s" fo:margin-left="%s"/>'
                        '</style:list-level-properties>' % (pt(v.pri), pt(v.izq)))
-                if v.formato == 'bullet': r.append('<text:list-level-style-bullet text:level="%d" text:bullet-char="%s">%s</text:list-level-style-bullet>' % (i + 1, escape((limpio(v.texto) or '•')[:1]), pos))
+                if v.formato == 'bullet': r.append('<text:list-level-style-bullet text:level="%d" text:bullet-char="%s">%s</text:list-level-style-bullet>'
+                                                   % (i + 1, escape((limpio(v.texto) or '•')[:1]), pos))
                 else:
                     m = list(re.finditer(r'%(\d)', v.texto))
                     num = {'style:num-format': FORMATO.get(v.formato, '1'), 'text:start-value': max(v.inicio, 0) if v.inicio != 1 else None}
-                    if m: num.update({'style:num-prefix': v.texto[:m[0].start()] or None, 'style:num-suffix': v.texto[m[-1].end():] or None, 'text:display-levels': len(m) if len(m) > 1 else None})
+                    if m: num.update({'style:num-prefix': v.texto[:m[0].start()] or None, 'style:num-suffix': v.texto[m[-1].end():] or None,
+                                      'text:display-levels': len(m) if len(m) > 1 else None})
                     else: num.update({'style:num-format': '', 'style:num-prefix': v.texto or None})
                     r.append('<text:list-level-style-number text:level="%d"%s>%s</text:list-level-style-number>' % (i + 1, atr(num), pos))
             r.append('</text:list-style>')
@@ -322,26 +350,39 @@ class _Escritor:
         cuerpo = s.bloques(doc.bloques)
         autos, s.autos, s.cuerpo_autos, s.primero = ''.join(s.cuerpo_autos), {}, [], False
         master = []
-        for d, n, k, tag in ((doc.encabezados, 'header', 'normal', 'header'), (doc.encabezados, 'header', 'pares', 'header-left'), (doc.encabezados, 'header', 'primera', 'header-first'),
-                             (doc.pies, 'footer', 'normal', 'footer'), (doc.pies, 'footer', 'pares', 'footer-left'), (doc.pies, 'footer', 'primera', 'footer-first')):
+        for d, n, k, tag in ((doc.encabezados, 'header', 'normal', 'header'), (doc.encabezados, 'header', 'pares', 'header-left'),
+                             (doc.encabezados, 'header', 'primera', 'header-first'),
+                             (doc.pies, 'footer', 'normal', 'footer'), (doc.pies, 'footer', 'pares', 'footer-left'),
+                             (doc.pies, 'footer', 'primera', 'footer-first')):
             if k in d or k == 'normal' and d: master.append('<style:{0}>{1}</style:{0}>'.format(tag, s.bloques(d.get(k) or [Parrafo()])))
         # en ODF el margen de la hoja llega hasta el encabezado, y el resto es alto del encabezado
         arriba, abajo = min(h.enc, h.arriba) if doc.encabezados else h.arriba, min(h.pie, h.abajo) if doc.pies else h.abajo
-        zona = lambda tag, si, alto, m: '<style:%s-style>%s</style:%s-style>' % (tag, '<style:header-footer-properties fo:min-height="%s" fo:margin-%s="0pt" style:dynamic-spacing="true"/>' % (pt(max(alto, 0)), m) if si else '', tag)
+        zona = lambda tag, si, alto, m: '<style:%s-style>%s</style:%s-style>' % (tag,
+                '<style:header-footer-properties fo:min-height="%s" fo:margin-%s="0pt" style:dynamic-spacing="true"/>' % (pt(max(alto, 0)), m) if si else '',
+                        tag)
         hoja = ('<style:page-layout style:name="Hoja"><style:page-layout-properties%s>%s</style:page-layout-properties>%s%s</style:page-layout>' % (
-            atr({'fo:page-width': pt(h.w), 'fo:page-height': pt(h.h), 'style:print-orientation': 'landscape' if h.w > h.h else 'portrait', 'fo:margin-top': pt(arriba), 'fo:margin-bottom': pt(abajo), 'fo:margin-left': pt(h.izq),
+            atr({'fo:page-width': pt(h.w), 'fo:page-height': pt(h.h), 'style:print-orientation': 'landscape' if h.w > h.h else 'portrait',
+                 'fo:margin-top': pt(arriba), 'fo:margin-bottom': pt(abajo), 'fo:margin-left': pt(h.izq),
                  'fo:margin-right': pt(h.der), 'fo:background-color': '#' + h.fondo.lower() if h.fondo else None}),
-            '<style:columns fo:column-count="%d" fo:column-gap="35.4pt"/>' % h.columnas if h.columnas > 1 else '', zona('header', doc.encabezados, h.arriba - arriba, 'bottom'), zona('footer', doc.pies, h.abajo - abajo, 'top')))
-        fuentes = '<office:font-face-decls>%s</office:font-face-decls>' % ''.join('<style:font-face%s/>' % atr({'style:name': f, 'svg:font-family': "'%s'" % f.replace("'", '')}) for f in sorted(s.fuentes))
+            '<style:columns fo:column-count="%d" fo:column-gap="35.4pt"/>' % h.columnas if h.columnas > 1 else '',
+                    zona('header', doc.encabezados, h.arriba - arriba, 'bottom'), zona('footer', doc.pies, h.abajo - abajo, 'top')))
+        fuentes = '<office:font-face-decls>%s</office:font-face-decls>' % ''.join('<style:font-face%s/>'
+                % atr({'style:name': f, 'svg:font-family': "'%s'" % f.replace("'", '')}) for f in sorted(s.fuentes))
         idioma, _, pais = (doc.idioma or 'es-MX').partition('-')
         xml = '<?xml version="1.0" encoding="UTF-8"?>\n<office:document-%s ' + ESPACIOS + ' office:version="1.3">%s</office:document-%s>'
         styles = xml % ('styles', fuentes + '<office:styles><style:default-style style:family="paragraph"><style:paragraph-properties style:tab-stop-distance="36pt"/><style:text-properties%s/></style:default-style>'
-                        % atr({'style:use-window-font-color': 'true', 'fo:language': idioma, 'fo:country': pais or 'none'}) + '<style:default-style style:family="graphic"/>' + estilos + '<text:notes-configuration text:note-class="footnote" style:num-format="1" text:start-value="0" text:footnotes-position="page" text:start-numbering-at="document"/>'
+                        % atr({'style:use-window-font-color': 'true', 'fo:language': idioma, 'fo:country': pais or 'none'})
+                        + '<style:default-style style:family="graphic"/>' + estilos
+                        + '<text:notes-configuration text:note-class="footnote" style:num-format="1" text:start-value="0" text:footnotes-position="page" text:start-numbering-at="document"/>'
                         '<text:notes-configuration text:note-class="endnote" style:num-format="i" text:start-value="0"/></office:styles><office:automatic-styles>' + ''.join(s.cuerpo_autos) + s.listas_xml() + hoja +
-                        '</office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="Hoja">' + ''.join(master) + '</style:master-page></office:master-styles>', 'styles')
-        content = xml % ('content', fuentes + '<office:automatic-styles>' + autos + s.listas_xml() + '</office:automatic-styles><office:body><office:text>' + cuerpo + '</office:text></office:body>', 'content')
-        meta = xml % ('meta', '<office:meta><meta:generator>%s</meta:generator>%s%s</office:meta>' % (GENERADOR, '<dc:title>%s</dc:title>' % escape(doc.titulo) if doc.titulo else '',
-                                                                                                      '<dc:creator>%s</dc:creator>' % escape(doc.autor) if doc.autor else ''), 'meta')
+                        '</office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="Hoja">'
+                        + ''.join(master) + '</style:master-page></office:master-styles>', 'styles')
+        content = xml % ('content', fuentes + '<office:automatic-styles>' + autos + s.listas_xml() + '</office:automatic-styles><office:body><office:text>'
+                         + cuerpo + '</office:text></office:body>', 'content')
+        meta = xml % ('meta', '<office:meta><meta:generator>%s</meta:generator>%s%s</office:meta>'
+                      % (GENERADOR, '<dc:title>%s</dc:title>' % escape(doc.titulo) if doc.titulo else '',
+                                                                                                      '<dc:creator>%s</dc:creator>' % escape(doc.autor)
+                         if doc.autor else ''), 'meta')
         archivos = [('content.xml', 'text/xml', content.encode()), ('styles.xml', 'text/xml', styles.encode()), ('meta.xml', 'text/xml', meta.encode())]
         archivos += [(a, MIME[a.rsplit('.', 1)[1]], d) for d, a in s.imagenes.items()]
         man = ('<?xml version="1.0" encoding="UTF-8"?>\n<manifest:manifest xmlns:manifest="%smanifest:1.0" manifest:version="1.3"><manifest:file-entry manifest:full-path="/" manifest:version="1.3" manifest:media-type="%s"/>%s</manifest:manifest>'
@@ -382,8 +423,10 @@ def _borde(t):
     """'0.5pt solid #000000' -> (tipo, grosor, color) o None."""
     if not t or t.strip() in ('none', 'hidden'): return None
     g = next((medida(x) for x in t.split() if medida(x) is not None), .75)
-    k = next((x for x in t.split() if x in ('solid', 'double', 'dotted', 'dashed', 'dash-dot', 'dash-dot-dot', 'groove', 'ridge', 'inset', 'outset')), 'solid')
-    return {'double': 'double', 'dotted': 'dotted', 'dashed': 'dashed', 'dash-dot': 'dashed', 'dash-dot-dot': 'dashed'}.get(k, 'single'), max(g, .25), next((color(x) for x in t.split() if color(x) and x[0] == '#'), '000000')
+    k = next((x for x in t.split() if x in ('solid', 'double', 'dotted', 'dashed', 'dash-dot', 'dash-dot-dot', 'groove', 'ridge', 'inset', 'outset')),
+             'solid')
+    return {'double': 'double', 'dotted': 'dotted', 'dashed': 'dashed', 'dash-dot': 'dashed', 'dash-dot-dot': 'dashed'}.get(k, 'single'), max(g,
+            .25), next((color(x) for x in t.split() if color(x) and x[0] == '#'), '000000')
 
 
 def _bordes(a, previos):
@@ -467,10 +510,12 @@ class _Lector:
         if g('fo:text-align'):
             j = g('fo:text-align')
             rtl = (g('style:writing-mode') or '').startswith('rl') if g('style:writing-mode') else p.get('rtl')
-            p['jc'] = {'center': 'center', 'justify': 'both', 'right': 'right', 'left': 'left', 'end': 'left' if rtl else 'right', 'start': 'right' if rtl else 'left'}.get(j, 'left')
+            p['jc'] = {'center': 'center', 'justify': 'both', 'right': 'right', 'left': 'left', 'end': 'left' if rtl else 'right', 'start': 'right' if rtl
+                       else 'left'}.get(j, 'left')
         if g('fo:margin'):
             for k in ('antes', 'despues', 'izq', 'der'): p[k] = medida(g('fo:margin'), 0) or 0
-        for k, n in (('antes', 'fo:margin-top'), ('despues', 'fo:margin-bottom'), ('izq', 'fo:margin-left'), ('der', 'fo:margin-right'), ('pri', 'fo:text-indent')):
+        for k, n in (('antes', 'fo:margin-top'), ('despues', 'fo:margin-bottom'), ('izq', 'fo:margin-left'), ('der', 'fo:margin-right'),
+                     ('pri', 'fo:text-indent')):
             if g(n):
                 p[k] = medida(g(n), p.get(k, 0)) or 0
                 if k in ('izq', 'pri'): p['_sangria'] = True
@@ -495,7 +540,8 @@ class _Lector:
                 v = medida(x.get(q('style:position')))
                 if v is None: continue
                 guia = x.get(q('style:leader-style')) or 'none'
-                r.append((v, {'char': 'decimal', 'right': 'right', 'center': 'center'}.get(x.get(q('style:type')), 'left'), {'none': '', 'dotted': '.', 'dash': '-', 'solid': '_'}.get(guia, '.')))
+                r.append((v, {'char': 'decimal', 'right': 'right', 'center': 'center'}.get(x.get(q('style:type')), 'left'),
+                          {'none': '', 'dotted': '.', 'dash': '-', 'solid': '_'}.get(guia, '.')))
             p['tabs'] = tuple(r)
 
     def resuelve(s, nombre, familia='paragraph'):
@@ -615,7 +661,8 @@ class _Lector:
             if x: r.append(x)
         elif t in (q('text:section'), q('text:index-body'), q('text:index-title'), q('text:numbered-paragraph'), q('draw:text-box'), q('text:note-body')):
             for h in e: s.bloque(h, r)
-        elif isinstance(t, str) and etree.QName(t).localname in ('table-of-content', 'illustration-index', 'table-index', 'object-index', 'user-index', 'alphabetical-index', 'bibliography'):
+        elif isinstance(t, str) and etree.QName(t).localname in ('table-of-content', 'illustration-index', 'table-index', 'object-index', 'user-index',
+                                                                 'alphabetical-index', 'bibliography'):
             b = e.find(q('text:index-body'))
             if b is not None: s.bloque(b, r)
         elif t == q('text:tracked-changes'):
@@ -740,7 +787,8 @@ class _Lector:
             s.doc.pierde('los dibujos y las formas: solo queda su texto')
             for x in h.iter(q('text:p')): aparte += s._aparte([x])
         elif n in ('ruby',): s._contenido(h.find(q('text:ruby-base')), partes, f, url, aparte) if h.find(q('text:ruby-base')) is not None else None
-        elif n in ('soft-page-break', 'bookmark-end', 'reference-mark-end', 'annotation-end', 'change', 'change-start', 'change-end', 'tracked-changes', 'forms'): pass
+        elif n in ('soft-page-break', 'bookmark-end', 'reference-mark-end', 'annotation-end', 'change', 'change-start', 'change-end', 'tracked-changes',
+                   'forms'): pass
         else: s._contenido(h, partes, f, url, aparte)          # fechas, contadores y otros campos: se queda lo que muestran
 
     @staticmethod
@@ -803,7 +851,8 @@ class _Lector:
         inv = lambda d, v, o: next((k for k, x in d.items() if x == v), o)
         hp, vp = g('style:horizontal-pos'), g('style:vertical-pos')
         return {'h': (inv(REL_H, g('style:horizontal-rel'), 'column'), medida(h.get(q('svg:x'))) or 0, hp if hp in ('left', 'center', 'right') else ''),
-                'v': (inv(REL_V, g('style:vertical-rel'), 'paragraph'), medida(h.get(q('svg:y'))) or 0, {'top': 'top', 'middle': 'center', 'bottom': 'bottom'}.get(vp, '')),
+                'v': (inv(REL_V, g('style:vertical-rel'), 'paragraph'), medida(h.get(q('svg:y'))) or 0,
+                      {'top': 'top', 'middle': 'center', 'bottom': 'bottom'}.get(vp, '')),
                 'detras': g('style:run-through') == 'background'}
 
     # ----- tablas -----
@@ -837,8 +886,9 @@ class _Lector:
         ancho = medida(t.get(q('style:width'))) or s.doc.hoja.util
         res, crudas = Tabla([], anchos), []
         for f, titulo in s._filas(e):
+            ocupa = sum(min(entero(c, 'table:number-columns-repeated'), 1000) for c in f if c.tag == q('table:table-cell')) or 1
             for _ in range(min(entero(f, 'table:number-rows-repeated'), 5000)):
-                s.celdas += len(f) or 1
+                s.celdas += ocupa
                 if s.celdas > MAX_CELDAS: raise NoSeAbre('El documento tiene tablas demasiado grandes')
                 crudas.append((f, titulo))
                 if not any(True for _ in f.iter(q('text:p'))): break           # filas vacías repetidas: basta una
@@ -848,8 +898,6 @@ class _Lector:
             for c in f:
                 if c.tag != q('table:table-cell'): continue
                 for _ in range(min(entero(c, 'table:number-columns-repeated'), 1000)):
-                    s.celdas += 1
-                    if s.celdas > MAX_CELDAS: raise NoSeAbre('El documento tiene tablas demasiado grandes')
                     fila.celdas.append(s._celda(c, len(crudas) - i))
             res.filas.append(fila)
         if not res.filas: return None
@@ -871,7 +919,8 @@ class _Lector:
         margen = tuple(medida(pr.get(q('fo:padding-' + LADO_WORD[l]))) if pr.get(q('fo:padding-' + LADO_WORD[l])) else m or 0 for l in LADOS)
         b = s._aparte(list(c))
         f = s.resuelve('Standard')
-        return Celda(b or [Parrafo('Normal', s._limpia(f[0]), dict(f[1]))], max(entero(c, 'table:number-columns-spanned', 1, 1000), 1), max(entero(c, 'table:number-rows-spanned', 1, quedan), 1), color(pr.get(q('fo:background-color'))),
+        return Celda(b or [Parrafo('Normal', s._limpia(f[0]), dict(f[1]))], max(entero(c, 'table:number-columns-spanned', 1, 1000), 1),
+                     max(entero(c, 'table:number-rows-spanned', 1, quedan), 1), color(pr.get(q('fo:background-color'))),
                      _bordes(pr, {}), {'middle': 'center', 'bottom': 'bottom'}.get(pr.get(q('style:vertical-align')), 'top'), tuple(v or 0 for v in margen))
 
     # ----- todo -----

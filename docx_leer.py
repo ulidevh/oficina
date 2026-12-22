@@ -2,9 +2,10 @@
 import re
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from lxml import etree
-from documento import Estilos, NS, W, elem, qn, val, xml
+from documento import Estilos, NS, W, qn, val, xml
 from intermedio import (LADOS, LADO_WORD, LETRA, PARRAFO, RESALTES, SIMBOLOS, Ancla, Campo, Celda, Comentario, Doc, Estilo, Fila,
-                        Imagen, Lista, Nivel, Nota, Parrafo, Salto, Tabla, agrega, color, limpio, numerar, recortar, sin_espacio, tipo_de_campo, url_buena, url_de_campo)
+                        Imagen, Lista, Nivel, Nota, Parrafo, Salto, Tabla, agrega, color, limpio, numerar, recortar, sin_espacio, tipo_de_campo, url_buena,
+                        url_de_campo)
 
 MC = '{http://schemas.openxmlformats.org/markup-compatibility/2006}'
 M = '{http://schemas.openxmlformats.org/officeDocument/2006/math}'
@@ -14,7 +15,8 @@ CHART = '{http://schemas.openxmlformats.org/drawingml/2006/chart}'
 PIC = '{http://schemas.openxmlformats.org/drawingml/2006/picture}'
 ENVUELVE = {qn('w:' + n) for n in ('ins', 'moveTo', 'smartTag', 'customXml', 'sdt', 'sdtContent', 'dir', 'bdo')}
 NO = ('0', 'false', 'off')
-BORDE = {'double': 'double', 'triple': 'double', 'dotted': 'dotted', 'dashed': 'dashed', 'dashSmallGap': 'dashed', 'dotDash': 'dashed', 'dotDotDash': 'dashed'}
+BORDE = {'double': 'double', 'triple': 'double', 'dotted': 'dotted', 'dashed': 'dashed', 'dashSmallGap': 'dashed', 'dotDash': 'dashed',
+         'dotDotDash': 'dashed'}
 
 
 def numero(e, n, omision=0.0):
@@ -141,7 +143,8 @@ class _Lector:
             f, t = val(l.find(qn('w:numFmt')), d='decimal'), val(l.find(qn('w:lvlText')), d='')
             if f == 'bullet':
                 rf = l.find(qn('w:rPr') + '/' + qn('w:rFonts'))
-                t = '◦' if t == 'o' and 'courier' in (val(rf, 'w:ascii') or '').lower() else ''.join(SIMBOLOS.get(c, '•' if '\ue000' <= c <= '\uf8ff' else c) for c in t) or '•'
+                t = '◦' if t == 'o' and 'courier' in (val(rf, 'w:ascii') or '').lower() else ''.join(SIMBOLOS.get(c, '•' if '\ue000' <= c <= '\uf8ff' else c)
+                        for c in t) or '•'
             q = {}
             if l.find(qn('w:pPr')) is not None: s.E._p(l.find(qn('w:pPr')), q)
             niveles.append(Nivel(f, t, int(numero(l.find(qn('w:start')), 'val', 1)), q.get('izq', 0) / 20, q.get('pri', 0) / 20))
@@ -158,7 +161,8 @@ class _Lector:
         x = max(secciones, key=lambda y: y[0])[1] if secciones else None
         t, m, h = x.find(qn('w:pgSz')) if x is not None else None, x.find(qn('w:pgMar')) if x is not None else None, s.r.hoja
         h.w, h.h = max(numero(t, 'w', 12240) / 20, 72), max(numero(t, 'h', 15840) / 20, 72)
-        for k, w, o in (('izq', 'left', 1440), ('der', 'right', 1440), ('arriba', 'top', 1440), ('abajo', 'bottom', 1440), ('enc', 'header', 720), ('pie', 'footer', 720)): setattr(h, k, abs(numero(m, w, o)) / 20)
+        for k, w, o in (('izq', 'left', 1440), ('der', 'right', 1440), ('arriba', 'top', 1440), ('abajo', 'bottom', 1440), ('enc', 'header', 720),
+                        ('pie', 'footer', 720)): setattr(h, k, abs(numero(m, w, o)) / 20)
         c = x.find(qn('w:cols')) if x is not None else None
         h.columnas, h.fondo = min(max(int(numero(c, 'num', 1)), 1), 9), color(s.d.color_pagina())
         if len({(val(y.find(qn('w:pgSz')), 'w:w'), val(y.find(qn('w:pgSz')), 'w:h')) for _, y in secciones}) > 1:
@@ -324,7 +328,8 @@ class _Lector:
         for d in h.iterfind('.//wp:inline', NS): hizo |= s._fotos(d, None, partes, url)
         for d in h.iterfind('.//wp:anchor', NS): hizo |= s._fotos(d, s._lugar(d), partes, url)
         if h.tag != qn('w:drawing'): hizo |= s._vml(h, partes, url)
-        cajas = [t for t in h.iter(qn('w:txbxContent')) if not any(a.tag == MC + 'Fallback' or a.tag == qn('w:txbxContent') for a in t.iterancestors() if a is not h)]
+        cajas = [t for t in h.iter(qn('w:txbxContent'))
+                 if not any(a.tag == MC + 'Fallback' or a.tag == qn('w:txbxContent') for a in t.iterancestors() if a is not h)]
         for t in cajas:
             base = s.base
             s.aparte += s.bloques(t)
@@ -470,7 +475,8 @@ class _Lector:
         try: h = int(val(l) or '0', 16)
         except ValueError: h = 0
         r = set()
-        for k, bit, al in (('firstRow', 0x20, 0), ('lastRow', 0x40, 0), ('firstColumn', 0x80, 0), ('lastColumn', 0x100, 0), ('noHBand', 0x200, 1), ('noVBand', 0x400, 1)):
+        for k, bit, al in (('firstRow', 0x20, 0), ('lastRow', 0x40, 0), ('firstColumn', 0x80, 0), ('lastColumn', 0x100, 0), ('noHBand', 0x200, 1),
+                           ('noVBand', 0x400, 1)):
             v = val(l, 'w:' + k)
             si = v not in NO if v is not None else bool(h & bit)
             if si != bool(al): r.add(k.replace('no', '').replace('HB', 'hB').replace('VB', 'vB'))
@@ -491,7 +497,8 @@ class _Lector:
         r = [x.find(qn('w:tcPr')) for x in cadena]
         for t in tipos: r += [y.find(qn('w:tcPr')) for x in cadena for y in x.findall(qn('w:tblStylePr')) if val(y, 'w:type') == t]
         s = [x for x in r if x is not None]
-        for t in tipos: s += [y for x in cadena for y in x.findall(qn('w:tblStylePr')) if val(y, 'w:type') == t]      # su letra y párrafo; no tienen shd directo
+        for t in tipos: s += [y for x in cadena for y in x.findall(qn('w:tblStylePr'))
+                              if val(y, 'w:type') == t]      # su letra y párrafo; no tienen shd directo
         return s
 
     def _base(s, base, cadena, conds):
