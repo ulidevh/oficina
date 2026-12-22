@@ -369,10 +369,10 @@ class Escritor:
             at += ' office:value-type="boolean" office:boolean-value="%s"' % ('true' if v else 'false')
             cuerpo = '<text:p>%s</text:p>' % F.formatear(v)
         elif isinstance(v, (int, float, dt.date, dt.time, dt.timedelta)):
-            if clase in ('fecha', 'hora') and isinstance(v, (int, float)) and v >= 0:
+            if isinstance(v, (int, float)) and (clase == 'hora' and v >= 0 or clase == 'fecha' and v >= 1):          # antes de 1900 no hay fecha
                 if clase == 'hora': v = dt.timedelta(days=v)
                 else:
-                    try: v = from_excel(v) if v >= 1 else dt.datetime(1899, 12, 30) + dt.timedelta(seconds=round(v * 86400, 3))
+                    try: v = from_excel(v)
                     except (ValueError, OverflowError): pass
             if not isinstance(v, (int, float)) and clase not in ('fecha', 'hora'):
                 formato = 'hh:mm:ss' if isinstance(v, dt.time) else '[h]:mm:ss' if isinstance(v, dt.timedelta) else \

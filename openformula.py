@@ -152,7 +152,7 @@ def _de_tabla(m, tablas, fila):
     """Tabla1[Monto] -> (hoja, 'B2:B9'), porque .ods no tiene referencias con nombre de columna."""
     n = (m['nombre'] or '').lower()
     t = tablas.get(n) if n else next((x for x in tablas.values()
-        if fila and x[0] == fila[0] and x[1][1] <= fila[1] <= x[1][3] and x[1][0] <= fila[2] <= x[1][2]), None)
+        if fila and x[0] == fila[0] and x[1][0] <= fila[1] <= x[1][2] and x[1][1] <= fila[2] <= x[1][3]), None)
     if not t: raise NoTraducible(m[0])
     hoja, (c1, f1, c2, f2), columnas, encabezado, total = t
     dentro = m['dentro'].strip()
@@ -180,8 +180,13 @@ def _de_tabla(m, tablas, fila):
 
 def tablas_de(w):
     """Tablas del libro para traducir sus referencias: {nombre: (hoja, límites, columnas, con encabezado, con total)}."""
-    return {n.lower(): (h.title, range_boundaries(t.ref), [c.name.lower() for c in t.tableColumns], t.headerRowCount != 0, bool(t.totalsRowCount))
-            for h in w.worksheets for n, t in h.tables.items()}
+    r = {}
+    for h in w.worksheets:
+        for t in h.tables.values():
+            c1, f1, c2, f2 = zona = range_boundaries(t.ref)
+            columnas = [c.name for c in t.tableColumns] or [str(h.cell(f1, c).value) for c in range(c1, c2 + 1)]          # sin guardar aún no las tiene
+            r[(t.displayName or t.name).lower()] = h.title, zona, [c.lower() for c in columnas], t.headerRowCount != 0, bool(t.totalsRowCount)
+    return r
 
 
 def a_ods(f, tablas=None, celda=None):

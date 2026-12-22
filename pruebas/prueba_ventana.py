@@ -681,6 +681,85 @@ def respaldo(v):
     del a.CADA; a.poner_auto(True, 30); v.tabs.close_page(v.tabs.get_page(p)); yield
 
 
+def ajenas(v):
+    """Hojas .ods y .xls sin LibreOffice: abrir, avisar, exportar y volver a abrir."""
+    import openpyxl, shutil
+    quietas(v)
+    soffice, sistema.soffice = sistema.soffice, lambda: None
+    muestras = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'muestra_hojas')
+    avisos = []
+    v.avisar = lambda t: avisos.append(t)
+
+    def hasta(g, t=30):
+        fin = time.time() + t
+        while not g() and time.time() < fin: yield
+        assert g(), 'tardó demasiado: %s' % avisos
+
+    def abrir(ruta):
+        n = len(v.paginas())
+        v.abrir_ruta(ruta)
+        v.abrir_ruta(ruta)          # la segunda vez no la abre dos veces
+        yield from hasta(lambda: len(v.paginas()) > n)
+        yield
+        assert len(v.paginas()) == n + 1 and not v.app.abriendo
+    for ext in ('ods', 'xls'):
+        f = os.path.join(tmp, 'cuentas.' + ext)
+        shutil.copy(muestras + '.' + ext, f)
+        original = open(f, 'rb').read()
+        yield from abrir(f)
+        p = v.pag
+        assert p.ruta is None and p.modificado and v._nombre(p) == 'cuentas.xlsx' and not avisos, avisos
+        assert p.h.title == 'Datos' and p.l.texto(p.h, 10, 1) == '33.75' and p.l.texto(p.h, 2, 3) == '15/02/2026'
+        captura(v, 'j-' + ext)
+        assert open(f, 'rb').read() == original
+    # se edita y se exporta desde el menú; la página sigue sin archivo
+    p.escribir((2, 2), '10')
+    elegido = []
+    g = os.path.join(tmp, 'salida.ods')
+    v._elegir = lambda n, e, al, p: (elegido.append((n, e)), al(g))
+    v.activate_action('hoja.ods', None)
+    assert elegido == [('cuentas.ods', '.ods')] and avisos == ['Se exportó el libro a «salida.ods»'] and p.ruta is None and p.modificado, avisos
+    avisos.clear()
+    yield from abrir(g)
+    q = v.pag
+    assert q is not p and q.h['B2'].value == 10 and q.l.texto(q.h, 10, 1) == '41.25' and q.h['A10'].value == '=SUM(B2:B7)'
+    captura(v, 'j-exportada')
+    f = os.path.join(tmp, 'de_ods.xlsx')
+    v._escribir(q, f)
+    assert q.ruta == f and not q.modificado and openpyxl.load_workbook(f)['Datos']['A10'].value == '=SUM(B2:B7)'
+    # una grande se lee y se exporta en otro hilo
+    v.nuevo('xlsx')
+    p = v.pag
+    for i in range(1, 4001):
+        for c, x in enumerate((i, 'Producto %d' % i, i * 1.5, '=A%d*2' % i), 1): p.h.cell(i, c, x)
+    g = os.path.join(tmp, 'grande.ods')
+    p.exportar_ods()
+    assert avisos == ['Exportando «grande.ods»…'], avisos
+    p.escribir((1, 1), '99')          # lo que se edita mientras tanto ya no va
+    yield from hasta(lambda: len(avisos) > 1)
+    assert avisos[1:] == ['Se exportó el libro a «grande.ods»'], avisos
+    avisos.clear()
+    yield from abrir(g)
+    assert v.pag.h['A1'].value == 1 and v.pag.h['B4000'].value == 'Producto 4000' and v.pag.l.texto(v.pag.h, 4000, 4) == '8000' and v.pag.l.w.viejos
+    # lo que no se puede abrir se explica
+    f = os.path.join(tmp, 'rota.xls')
+    open(f, 'wb').write(original[:700])
+    v.abrir_ruta(f)
+    yield from hasta(lambda: avisos)
+    assert avisos == ['No se pudo abrir «rota.xls»: está dañado'] and not v.app.abriendo, avisos
+    avisos.clear()
+    v.abrir_ruta(os.path.join(tmp, 'no está.ods'))
+    yield from hasta(lambda: avisos)
+    assert avisos == ['Ya no existe «no está.ods»'], avisos
+    g = '/proc/no/se/puede.ods'
+    avisos.clear()
+    v.exportar_ods()
+    yield from hasta(lambda: avisos and avisos[-1].startswith('No se pudo guardar'))
+    del v._elegir, v.avisar
+    sistema.soffice = soffice
+    for t in v.paginas(): t.get_child().modificado = False
+
+
 def grandes(v):
     """Hojas grandes: se leen y se escriben en otro hilo, y se conservan las garantías de siempre."""
     import openpyxl, guardado, threading
@@ -789,7 +868,7 @@ def P_ancla(*a):
 def pasos(v):
     import revisor; revisor._vistos.update(corregir=True, oracion=False)      # las demás partes escriben en minúsculas; la mayúscula se prueba en «ortografia»
     yield; captura(v, '0-inicio')
-    partes = [teclear, como_docs, texto, word, hoja, herramientas, datos] + [diapositivas, laminas, objetos, vectores, orador, presentador, atajos, angosta, dialogos, respaldo, grandes, ortografia, autoguardado]
+    partes = [teclear, como_docs, texto, word, hoja, herramientas, datos, ajenas] + [diapositivas, laminas, objetos, vectores, orador, presentador, atajos, angosta, dialogos, respaldo, grandes, ortografia, autoguardado]
     solo = sys.argv[2:]; assert set(solo) <= {f.__name__ for f in partes}, solo
     for f in partes:
         if not solo or f.__name__ in solo: yield from f(v)

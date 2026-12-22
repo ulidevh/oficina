@@ -278,7 +278,7 @@ def leer(ruta):
         return w
     except ValueError as e:
         if str(e).startswith(malo): raise
-        t = str(e)
+        t = 'está dañado' if 'está dañado' in str(e) and 'no es una' not in str(e) else str(e)          # el detalle queda en la causa
         propio = t[:1].islower() or t.startswith(('El ', 'La '))
         raise ValueError(malo + (t[0].lower() + t[1:] if propio else 'está dañado')) from e
     except (zipfile.BadZipFile, KeyError, IndexError, TypeError, AttributeError, SyntaxError, EOFError, OverflowError, ArithmeticError,
