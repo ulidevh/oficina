@@ -10,7 +10,8 @@ ID = 'io.github.ulidevh.Oficina'
 VERSION = '0.1'
 PROYECTO = 'https://github.com/ulidevh/oficina'
 DATOS = os.path.join(GLib.get_user_data_dir(), 'oficina')
-OTROS = {'.doc': 'docx', '.odt': 'docx', '.rtf': 'docx', '.xls': 'xlsx', '.ods': 'xlsx'}
+OTROS = {'.doc': 'docx', '.odt': 'docx', '.rtf': 'docx'}
+HOJAS_AJENAS = ('.ods', '.xls')          # las lee hojas_ajenas.py y se abren como hoja nueva
 MODO_INTERFAZ = {
     'sistema': ('Del sistema', Adw.ColorScheme.DEFAULT),
     'claro': ('Claro', Adw.ColorScheme.FORCE_LIGHT),
@@ -131,6 +132,9 @@ class Ventana(Adw.ApplicationWindow):
         x = Gio.MenuItem.new('Exportar hoja a CSV…', 'hoja.csv')
         x.set_attribute_value('hidden-when', GLib.Variant('s', 'action-missing'))          # solo sale en hojas
         a.insert_item(4, x)
+        x = Gio.MenuItem.new('Exportar libro a .ods…', 'hoja.ods')
+        x.set_attribute_value('hidden-when', GLib.Variant('s', 'action-missing'))
+        a.insert_item(5, x)
         b.append('Buscar…', 'win.buscar'); b.append('Presentar', 'win.presentar'); b.append('Acercar', 'win.acercar'); b.append('Alejar', 'win.alejar')
         c.append('Configuración…', 'win.configuracion')
         d.append('Atajos de teclado', 'win.atajos'); d.append('Acerca de Oficina', 'win.acerca')
@@ -217,7 +221,7 @@ class Ventana(Adw.ApplicationWindow):
     # ----- abrir -----
     def abrir(s):
         carpeta = os.path.dirname(s.pag.ruta) if s.pag and s.pag.ruta else None
-        elegir.abrir(s, 'Abrir', ('Documentos, hojas y presentaciones', ['docx', 'xlsx', 'xlsm', 'pptx', 'csv', *(x[1:] for x in OTROS)]),
+        elegir.abrir(s, 'Abrir', ('Documentos, hojas y presentaciones', ['docx', 'xlsx', 'xlsm', 'pptx', 'csv', *(x[1:] for x in (*HOJAS_AJENAS, *OTROS))]),
                      lambda rutas: [s.abrir_ruta(r) for r in rutas], carpeta, varios=True)
 
     def abrir_ruta(s, ruta):
@@ -228,6 +232,7 @@ class Ventana(Adw.ApplicationWindow):
                 if t.get_child().ruta and os.path.realpath(t.get_child().ruta) == os.path.realpath(ruta): w.tabs.set_selected_page(t); w.present(); return
         if ext in OTROS: return s._convertir(ruta, OTROS[ext])
         if ext == '.csv': return s._abrir_csv(ruta)
+        if ext in HOJAS_AJENAS: return s._abrir_ajena(ruta)
         real = os.path.realpath(ruta)
         if real in s.app.abriendo: return
         s.app.abriendo.add(real)
@@ -259,8 +264,12 @@ class Ventana(Adw.ApplicationWindow):
             except Exception as e: return mal(s, e)
             return bien(s, p)
         from libro import Libro
+        s._leer_aparte(ext, ruta, nombre, lambda: Libro(ruta), bien, mal)
+
+    def _leer_aparte(s, ext, ruta, nombre, leer, bien, mal, avisar=True):
+        """Como `_leer`, con el libro que da leer() en otro hilo."""
         aviso = Adw.Toast(timeout=0, custom_title=caja(Gtk.Spinner(spinning=True), Gtk.Label(label='Abriendo «%s»…' % nombre, ellipsize=Pango.EllipsizeMode.MIDDLE), esp=10))
-        s.avisos.add_toast(aviso)
+        if avisar: s.avisos.add_toast(aviso)
 
         def fin(libro, error):
             aviso.dismiss()
@@ -270,7 +279,7 @@ class Ventana(Adw.ApplicationWindow):
                 except Exception as e: error = e
             if error is not None: return mal(v, error)
             bien(v, p)
-        guardado.en_otro_hilo(lambda: Libro(ruta), fin)
+        guardado.en_otro_hilo(leer, fin)
 
     def _falta_lo(s):
         """True si falta LibreOffice, después de explicar cómo instalarlo."""
@@ -295,6 +304,56 @@ class Ventana(Adw.ApplicationWindow):
         s.agregar(p, None, os.path.splitext(nombre)[0] + '.xlsx')
         p.modificado = True
         for t in libro.avisos: s.avisar(t)
+
+    def _abrir_ajena(s, ruta):
+        """Una hoja .ods o .xls se abre como hoja nueva sin ruta, igual que un CSV."""
+        import hojas_ajenas
+        from libro import Libro
+        nombre, real = os.path.basename(ruta), os.path.realpath(ruta)
+        if real in s.app.abriendo: return
+        s.app.abriendo.add(real)
+
+        def bien(v, p):
+            s.app.abriendo.discard(real)
+            v.agregar(p, None, os.path.splitext(nombre)[0] + '.xlsx')
+            p.modificado = True
+            for t in p.l.w.avisos: v.avisar(t)
+
+        def mal(v, e):
+            s.app.abriendo.discard(real)
+            if not isinstance(e, ValueError): return v.avisar(s._por_que_no_abre(e, nombre))
+            if e.__cause__: traceback.print_exception(e.__cause__)
+            v.avisar(str(e))
+        tarda = os.path.exists(ruta) and os.path.getsize(ruta) > 100_000
+        s._leer_aparte('.xlsx', None, nombre, lambda: Libro(hojas_ajenas.leer(ruta)), bien, mal, tarda)
+
+    def exportar_ods(s):
+        """Guarda todo el libro como .ods. La página sigue siendo la misma, con su archivo."""
+        p = s.pag
+        p.confirmar()
+
+        def fin(destino, faltan, error):
+            v = s._ventana(p)
+            if isinstance(error, OSError): return v.avisar('No se pudo guardar: ' + (error.strerror or str(error)))
+            if error:
+                traceback.print_exception(error)
+                return v.avisar('No se pudo exportar a .ods (%s)' % type(error).__name__)
+            v.avisar('Se exportó el libro a «%s»' % os.path.basename(destino))
+            for t in faltan: v.avisar(t)
+
+        def aqui(destino):
+            try: fin(destino, p.a_ods(destino), None)
+            except Exception as e: fin(destino, [], e)
+
+        def escribir(destino):
+            try: foto = guardado.foto(p, 'libro.xlsx')          # solo si es grande
+            except Exception as e: return fin(destino, [], e)
+            if foto is None: return aqui(destino)
+            import ods_escribir
+            s.avisar('Exportando «%s»…' % os.path.basename(destino))
+            guardado.en_otro_hilo(lambda: ods_escribir.de_foto(foto, destino),
+                                  lambda r, e: aqui(destino) if isinstance(e, guardado.SoloAqui) else fin(destino, r, e), esperar=True)
+        s._elegir(os.path.splitext(s._nombre(p))[0] + '.ods', '.ods', escribir, p)
 
     def exportar_csv(s):
         """Guarda la hoja activa como CSV; avisa que las demás no van."""

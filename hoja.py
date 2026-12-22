@@ -583,7 +583,7 @@ class Hoja(Pagina):
                      'bordes': lambda: s.borde('todos'), 'sinbordes': lambda: s.borde(None), 'valores': s.convertir_en_valores, 'grafica': lambda: s.insertar_grafica('barras'),
                      'comentar': lambda: GLib.timeout_add(150, lambda: s.comentar() and False), 'enlace': lambda: s.pedir_enlace(), 'limpiar': s.limpiar_formato, 'revisar-ortografia': s.revisar_ortografia,
                      'reglas': s.ver_reglas, 'quitareglas': s.quitar_reglas, 'lista': s.crear_lista,
-                     'quitalista': s.quitar_lista, 'elegir': s.elegir_de_lista, 'csv': s.exportar_csv}.items():
+                     'quitalista': s.quitar_lista, 'elegir': s.elegir_de_lista, 'csv': s.exportar_csv, 'ods': s.exportar_ods}.items():
             a = Gio.SimpleAction.new(n, None); a.connect('activate', lambda *_, f=f: (f(), s.sincronizar())); g.add_action(a)
         for n, f in {'alinear': s.alinear, 'menu': s.abrir_menu, 'regla': s.nueva_regla}.items():
             a = Gio.SimpleAction.new(n, GLib.VariantType('s')); a.connect('activate', lambda _, v, f=f: (f(v.get_string()), s.sincronizar())); g.add_action(a)
@@ -1016,6 +1016,16 @@ class Hoja(Pagina):
 
     def exportar_csv(s): s.get_root().exportar_csv()
 
+    def exportar_ods(s): s.get_root().exportar_ods()
+
+    def a_ods(s, ruta):
+        """Guarda todo el libro como .ods. Devuelve los avisos de lo que no se conserva."""
+        import ods_escribir
+        s.l.w.active = s.l.w.index(s.h)
+        r = []
+        guardar_atomico(ruta, lambda x: r.extend(ods_escribir.escribir(s.l, x)))
+        return r
+
     def a_csv(s, ruta):
         """Guarda la hoja activa como CSV. Devuelve cuántas fórmulas no se pudieron calcular."""
         r = []; guardar_atomico(ruta, lambda x: r.append(csv_oficina.escribir(s.h, x, valor=lambda f, c: s.l.valor(s.h, f, c)[0]))); return r[0]
@@ -1242,7 +1252,7 @@ class Hoja(Pagina):
         b.menu('reglas', 'Formato condicional', lambda c: opciones(condicional, None, luego, c, 400), 'oficina-paleta-symbolic').set_always_show_arrow(False)
         desplegable = [('Elegir de la lista (Alt+↓)', s.elegir_de_lista), ('Crear o cambiar lista…', s.crear_lista), ('Quitar lista', s.quitar_lista)]
         b.menu('lista', 'Lista desplegable', lambda c: opciones(desplegable, None, luego, c), 'oficina-casillas-symbolic').set_always_show_arrow(False)
-        en_mas = [('Formato condicional…', s.ver_reglas), ('Quitar formato condicional', s.quitar_reglas), *desplegable, ('Exportar esta hoja a CSV…', s.exportar_csv)]
+        en_mas = [('Formato condicional…', s.ver_reglas), ('Quitar formato condicional', s.quitar_reglas), *desplegable, ('Exportar esta hoja a CSV…', s.exportar_csv), ('Exportar el libro a .ods…', s.exportar_ods)]
         b.menu('mas', 'Más', lambda c: opciones([('Revisar ortografía…', s.revisar_ortografia), ('Fijar hasta esta celda', s.fijar), ('Dar formato de tabla', s.como_tabla), ('Unir o separar celdas', s.unir), ('Ajustar texto a la celda', s.envolver), ('Quitar formato', s.limpiar_formato), ('Poner enlace…', lambda: s.pedir_enlace()), ('Comentario…', lambda: GLib.timeout_add(150, lambda: s.comentar() and False)), ('Imprimir…', lambda: s.activate_action('win.imprimir', None)),
                ('Tachado', lambda: s.alternar('strike')), ('Todos los bordes', lambda: s.borde('todos')), ('Menos decimales', lambda: s.decimales(-1)), ('Más decimales', lambda: s.decimales(1)), ('Centrar en vertical', lambda: s.vertical('center')), ('Inclinar texto', lambda: s.girar(45)), *ordenar,
                ('Buscar función…', s.buscar_funcion), *rellenar, ('Convertir fórmulas en valores', s.convertir_en_valores),
