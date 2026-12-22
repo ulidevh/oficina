@@ -515,7 +515,7 @@ class Texto(Edicion, Pagina):
         m = Gio.Menu()
         for l in secciones:
             q = Gio.Menu()
-            for t, a in l: q.append_submenu(t, a) if isinstance(a, Gio.Menu) else q.append(t, 'doc.' + a)
+            for t, a in l: q.append_submenu(t, a) if isinstance(a, Gio.Menu) else q.append(t, a if a.startswith('win.') else 'doc.' + a)
             m.append_section(None, q)
         return m
 
@@ -528,7 +528,7 @@ class Texto(Edicion, Pagina):
             [('Insertar', M([('Imagen…', 'imagen'), ('Enlace…', 'enlace'), ('Comentario…', 'comentar'), ('Nota al pie…', 'nota-pie')], [('Línea horizontal', 'linea'), ('Salto de página', 'salto'), ('Tabla de contenido', 'indice'), ('Encabezado y pie…', 'encabezado')], [('Símbolos…', 'simbolos'), ('Emoji', 'emoji'), ('Fecha de hoy', 'fecha')])),
              ('Formato', M([('Texto', M([('Tachado', 'tachado'), ('Superíndice', 'super'), ('Subíndice', 'sub')], [('MAYÚSCULAS', "mayus('may')"), ('minúsculas', "mayus('min')"), ('Cada Palabra', "mayus('tit')")])), ('Párrafo…', 'parrafo'), ('Estilo de lista', M([(t, "lista-como('%s')" % v) for t, v in LISTAS], [('Empezar la numeración aquí', 'reiniciar')]))], [('Subir párrafo', 'subir'), ('Bajar párrafo', 'bajar')], [('Actualizar el estilo con este formato', 'estilo-igual'), ('Pegar sin formato', 'pegar-simple'), ('Quitar formato', 'limpiar')])),
              ('Tabla', s.menu_tabla()), ('Página', M([('Configurar página…', 'hoja'), ('Columnas', M([('Una', "columnas('1')"), ('Dos', "columnas('2')"), ('Tres', "columnas('3')")]))]))],
-            [('Buscar y reemplazar…', 'reemplazar'), ('Contar palabras', 'contar'), ('Formato automático al escribir', 'auto'), ('Regla', 'regla'), ('Esquema', 'esquema')],
+            [('Buscar y reemplazar…', 'win.reemplazar'), ('Contar palabras', 'contar'), ('Formato automático al escribir', 'auto'), ('Regla', 'regla'), ('Esquema', 'esquema')],
             [('Exportar como', M([(t, "exportar('%s')" % e) for t, e in (('OpenDocument (.odt)', 'odt'), ('Texto enriquecido (.rtf)', 'rtf'), ('Texto simple (.txt)', 'txt'), ('Página web (.html)', 'html'), ('Libro electrónico (.epub)', 'epub'))]))])
 
     def alternar_auto(s): s.auto_on = not s.auto_on; s.avisar('Formato automático ' + ('activado' if s.auto_on else 'desactivado'))
@@ -620,7 +620,7 @@ class Texto(Edicion, Pagina):
         b.menu('letra', 'Letra', lambda c: menu_letra(s.familias, e().get('fuente'), s.letra, c), ancho=8); b.separar()
         B('menos', 'oficina-menos-symbolic', 'Letra más chica (Ctrl+[)', lambda: s.tam(-1)); b.menu('tam', 'Tamaño', s._menu_tam, ancho=2).set_always_show_arrow(False); b.p['tam'].add_css_class('numero'); B('mast', 'oficina-mas-symbolic', 'Letra más grande (Ctrl+])', lambda: s.tam(1)); b.separar()
         for n, i, t in (('b', 'bold', 'Negrita (Ctrl+B)'), ('i', 'italic', 'Cursiva (Ctrl+I)'), ('u', 'underline', 'Subrayado (Ctrl+U)'), ('strike', 'strikethrough', 'Tachado (Alt+Shift+5)')): B(n, 'oficina-%s-symbolic' % i, t, lambda n=n: s.alternar(n), True)
-        B('super', 'oficina-superindice-symbolic', 'Superíndice (Ctrl+.)', lambda: s.vertical('superscript'), True); B('sub', 'oficina-subindice-symbolic', 'Subíndice (Ctrl+,)', lambda: s.vertical('subscript'), True)
+        B('super', 'oficina-superindice-symbolic', 'Superíndice (Ctrl+.)', lambda: s.vertical('superscript'), True); B('sub', 'oficina-subindice-symbolic', 'Subíndice (%s)' % sistema.TEXTO_SUBINDICE, lambda: s.vertical('subscript'), True)
         b.tinte('color', 'Color del texto', lambda c: paleta_grande(lambda x: (c(), s.color(x)), 'Automático', s), 'oficina-letra-symbolic'); b.tinte('marca', 'Resaltar', lambda c: paleta_grande(lambda x: (c(), hl(x)), 'Sin resaltar', s), 'oficina-resaltador-symbolic'); b.separar()
         B('enlace', 'oficina-enlace-symbolic', 'Enlace (Ctrl+K)', s.dialogo_enlace); B('nota', 'oficina-comentario-symbolic', 'Comentario (Ctrl+Alt+M)', lambda: ed().comentar()); B('notapie', 'oficina-notapie-symbolic', 'Nota al pie (Ctrl+Alt+F)', lambda: s.nota_pie()); B('imagen', 'oficina-imagen-symbolic', 'Insertar imagen', lambda: s.pedir_imagen())
         def cuadro(c): q = Cuadricula(lambda f, k: (c(), s.insertar_tabla(f, k))); return caja(q, q.letrero, vertical=True)

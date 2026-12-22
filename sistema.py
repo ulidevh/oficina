@@ -6,6 +6,16 @@ MAC = sys.platform == 'darwin'
 MANDO = Gdk.ModifierType.META_MASK if MAC else Gdk.ModifierType.CONTROL_MASK      # ⌘ o Ctrl
 
 
+def propios(mac=MAC):
+    """(Configuración, subíndice). En Mac ⌘, abre siempre las preferencias y el subíndice usa ⌃⌘−, como Pages;
+    en Linux Ctrl+coma es el subíndice y Configuración usa Alt+F12, como LibreOffice."""
+    return ('<Ctrl>comma', '<Control><Meta>minus') if mac else ('<Alt>F12', '<Ctrl>comma')
+
+
+CONFIGURACION, SUBINDICE = propios()
+TEXTO_CONFIGURACION, TEXTO_SUBINDICE = ('⌘,', '⌃⌘−') if MAC else ('Alt+F12', 'Ctrl+,')
+
+
 def atajo(t, mac=MAC):
     """'Guardar (Ctrl+S)' -> 'Guardar (⌘S)' en Mac."""
     if not mac or not t: return t
