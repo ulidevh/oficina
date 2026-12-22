@@ -6,7 +6,7 @@ from gi.repository import Gio, GLib, Graphene, Pango
 import documento as D
 import indice as I
 import notas as N
-import ortografia as O
+import revisor
 from documento import cambiar, qn
 from imagenes import ConImagenes, Foto
 
@@ -134,10 +134,7 @@ class Edicion(ConImagenes):
     def menu_orto(s, i):
         t = s.b.get_tag_table().lookup('orto'); a, z = i.copy(), i.copy()
         if not a.starts_tag(t): a.backward_to_tag_toggle(t)
-        z.forward_to_tag_toggle(t); s._mala = (a.get_offset(), z.get_offset()); p = s.b.get_text(a, z, False); m, u, v = Gio.Menu(), Gio.Menu(), Gio.Menu()
-        def pon(d, tx, ac, val): x = Gio.MenuItem.new(tx.replace('_', '__'), None); x.set_action_and_target_value('orto.' + ac, GLib.Variant('s', val)); d.append_item(x)
-        for c in s.orto.sugerir(p): pon(u, c, 'cambiar', c)
-        pon(v, 'Ignorar «%s»' % p, 'ignorar', p); pon(v, 'Agregar al diccionario', 'aprender', p); m.append_section(None, u); m.append_section(None, v); return m
+        z.forward_to_tag_toggle(t); s._mala = (a.get_offset(), z.get_offset()); return revisor.menu_sugerencias(s.orto, s.b.get_text(a, z, False))
 
     def _corregir(s, t):
         a, z = s._mala
@@ -620,6 +617,7 @@ class Edicion(ConImagenes):
     def automatico(s):
         """Formato al escribir: «* », «1. », «[] », «# », «---» y direcciones web. Deshacer lo quita."""
         t, s._ult = s._ult, None
+        if t and not s.solo: revisor.al_escribir(s, t)
         if not s.auto_on or t not in (' ', '\n') or s.solo: return
         i = s.b.get_iter_at_mark(s.b.get_insert()); l = i.copy()
         if t == '\n':

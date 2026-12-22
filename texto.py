@@ -5,6 +5,7 @@ from gi.repository import Gio, GLib, Pango
 import dialogos as V
 import documento as D
 import ortografia as O
+import revisor
 import sistema
 from edicion import PX, RESALTE, Edicion, Vista
 from membrete import membrete
@@ -97,10 +98,11 @@ class Historial:
 
     def mover(s, de, a):
         if not de: return False
-        g = de.pop(); s.activo = False; inv = []; pos = None
+        g = de.pop(); s.activo = False; inv = []; pos = None; auto = None
         for op in reversed(g):
             k, i, n = op[:3]
-            if k == 'tbl':
+            if k == 'auto': auto = op; inv.append((k, n, i, op[3]))         # corrección automática: lleva el lugar del cursor antes y después
+            elif k == 'tbl':
                 w = next((w for w in s.p.tablas() if getattr(w, 'e', None) is i), None); inv.append(('tbl', i, n[::-1], op[3])); s.p.celda = None
                 if w: w.poner_xml(n[0], op[3])
             elif k == 'ins':
@@ -111,7 +113,8 @@ class Historial:
                 (s.b.remove_tag if k == 'tag+' else s.b.apply_tag)(op[3], x, y); inv.append(('tag-' if k == 'tag+' else 'tag+', i, n, op[3]))
                 if pos is None: pos = i + n
         a.append(inv); s.activo = True; s.sigue = None
-        s.p.sincronizar(); s.p.tocado(None)
+        s.p._ult = None; s.p.sincronizar(); s.p.tocado(None)
+        if auto: pos = revisor.deshecha(s.p, auto, a is s.deshechos)
         if pos is not None: s.b.place_cursor(s.b.get_iter_at_offset(pos)); s.p.v.scroll_mark_onscreen(s.b.get_insert()); s.p.v.grab_focus()
         return True
 
@@ -333,23 +336,28 @@ class Texto(Edicion, Pagina):
         if not s._ortog: s._ortog = GLib.timeout_add(350, s._revisa)
 
     def _revisa(s):
-        s._ortog = 0; r = s.v.get_visible_rect(); i = s.v.get_line_at_y(r.y)[0]; f = s.v.get_line_at_y(r.y + r.height)[0]; f.forward_line(); s.subrayar(s, i, f)
+        s._ortog = 0; r = s.v.get_visible_rect(); i = s.v.get_line_at_y(r.y)[0]; f = s.v.get_line_at_y(r.y + r.height)[0]; f.forward_line()
+        s.orto.mirar(s.b.get_slice(i, f, True)); como = (s.orto_on, s._rev, s.orto.general)
+        if s.orto_on: revisor.avisar_falta(s, s.orto, s.b.get_text(i, f, False))
         for w in s.tablas():
-            if isinstance(w, Tabla) and len(w.celdas) < 200 and getattr(w, '_rev', None) != (s.orto_on, s._rev): w._rev = (s.orto_on, s._rev); [s.subrayar(c, *c.b.get_bounds()) for c in w.celdas]
-        return False
+            if isinstance(w, Tabla) and len(w.celdas) < 200 and getattr(w, '_rev', None) != como: w._rev = como; [s.subrayar(c, *c.b.get_bounds()) for c in w.celdas]
+        s.subrayar(s, i, f); return False
 
     def subrayar(s, ed, i, f):
         b = ed.b; t = b.get_tag_table().lookup('orto') or s.b.create_tag('orto', underline=Pango.Underline.ERROR, underline_rgba=rgba('E01B24')); t.set_priority(b.get_tag_table().get_size() - 1)
         if not s.orto_on or not s.orto.ds: b.remove_tag(t, *b.get_bounds()); return
         b.remove_tag(t, i, f); o = i.get_offset(); cur = b.get_iter_at_mark(b.get_insert()).get_offset() if ed.v.has_focus() else -1
-        for m in O.PALABRA.finditer(b.get_slice(i, f, True)):
-            a, z = o + m.start(), o + m.end()
-            if not s.orto.bien(m[0]) and not (z == cur and ed._tecleo) and not s.tag_de(b.get_iter_at_offset(a), 'L'): b.apply_tag(t, b.get_iter_at_offset(a), b.get_iter_at_offset(z))
+        for linea in b.get_slice(i, f, True).split('\n'):
+            for x, y, _ in s.orto.errores(linea):
+                a, z = o + x, o + y
+                if not (z == cur and ed._tecleo) and not s.tag_de(b.get_iter_at_offset(a), 'L'): b.apply_tag(t, b.get_iter_at_offset(a), b.get_iter_at_offset(z))
+            o += len(linea) + 1
         ed._tecleo = False
 
     def ortografia(s):
         s.orto_on = not s.orto_on; s._rev += 1; s.revisar()
-        if s.orto_on and not s.orto.ds: s.avisar('Falta el diccionario: sudo apt install hunspell-es')
+        falta = s.orto.falta(s.b.get_text(*s.b.get_bounds(), False)) if s.orto_on else None
+        if falta: s.avisar(O.mensaje_falta(falta))
 
 
 
@@ -506,8 +514,9 @@ class Texto(Edicion, Pagina):
                      'hoja': lambda: V.hoja(s), 'im-recortar': lambda: ed().recortar_imagen(), 'im-tam': lambda: V.tam_imagen(s, ed()), 'im-cambiar': lambda: s.get_root().pedir_imagen(ed().reemplazar_imagen, 'Cambiar imagen'), 'im-alt': lambda: V.descripcion(s, ed()), 'im-original': lambda: ed().original_imagen(),
                      'tb-arriba': lambda: T(lambda t, c: t.agregar_fila(c, True)), 'tb-abajo': lambda: T(lambda t, c: t.agregar_fila(c)), 'tb-izq': lambda: T(lambda t, c: t.agregar_col(c, True)), 'tb-der': lambda: T(lambda t, c: t.agregar_col(c)), 'tb-xfila': lambda: T(lambda t, c: t.quitar_fila(c)), 'tb-xcol': lambda: T(lambda t, c: t.quitar_col(c)), 'tb-quitar': lambda: T(lambda t, c: t.quitar()),
                      'tb-unir': lambda: T(lambda t, c: t.combinar()), 'tb-separar': lambda: T(lambda t, c: t.separar(c)), 'tb-igualar': lambda: T(lambda t, c: t.igualar()), 'tb-az': lambda: T(lambda t, c: t.ordenar(c)), 'tb-za': lambda: T(lambda t, c: t.ordenar(c, True)), 'tb-titulo': lambda: T(lambda t, c: (t.titulo(not t.titulo()), s.avisar('La primera fila se repetirá en cada hoja' if t.titulo() else 'La primera fila ya no se repite')))}.items(): pon(n, (lambda f=f: s.avisar('Eso no se puede dentro de una tabla') if s.celda else f()) if n in ('salto', 'nota-pie', 'indice', 'subir', 'bajar') else f)
-        for n, f in {'im-guardar': lambda: ed().guardar_imagen(), 'reemplazar': lambda: s.get_root().abrir_busqueda(True), 'contar': lambda: V.contar(s), 'orto': s.ortografia, 'auto': s.alternar_auto, 'regla': s.ver_regla, 'esquema': lambda: s.ver_panel(not s.panel.get_visible())}.items(): pon(n, f, libre=True)
+        for n, f in {'im-guardar': lambda: ed().guardar_imagen(), 'reemplazar': lambda: s.get_root().abrir_busqueda(True), 'contar': lambda: V.contar(s), 'orto': s.ortografia, 'revisar-ortografia': lambda: revisor.abrir(s), 'regla': s.ver_regla, 'esquema': lambda: s.ver_panel(not s.panel.get_visible())}.items(): pon(n, f, libre=True)
         for n, f in {'alinear': s.alinear, 'lista': s.lista, 'lista-como': lambda v: ed().estilo_lista(v), 'mayus': lambda v: ed().mayus(v), 'im-girar': lambda v: ed().girar_imagen(v), 'tb-vertical': lambda v: T(lambda t, c: t.vertical(c, v)), 'columnas': lambda v: s.columnas(int(v))}.items(): pon(n, f, True)
+        revisor.acciones(s, g)
         pon('exportar', lambda v: s.get_root().exportar(v), True, True)
 
     @staticmethod
@@ -528,7 +537,8 @@ class Texto(Edicion, Pagina):
             [('Insertar', M([('Imagen…', 'imagen'), ('Enlace…', 'enlace'), ('Comentario…', 'comentar'), ('Nota al pie…', 'nota-pie')], [('Línea horizontal', 'linea'), ('Salto de página', 'salto'), ('Tabla de contenido', 'indice'), ('Encabezado y pie…', 'encabezado')], [('Símbolos…', 'simbolos'), ('Emoji', 'emoji'), ('Fecha de hoy', 'fecha')])),
              ('Formato', M([('Texto', M([('Tachado', 'tachado'), ('Superíndice', 'super'), ('Subíndice', 'sub')], [('MAYÚSCULAS', "mayus('may')"), ('minúsculas', "mayus('min')"), ('Cada Palabra', "mayus('tit')")])), ('Párrafo…', 'parrafo'), ('Estilo de lista', M([(t, "lista-como('%s')" % v) for t, v in LISTAS], [('Empezar la numeración aquí', 'reiniciar')]))], [('Subir párrafo', 'subir'), ('Bajar párrafo', 'bajar')], [('Actualizar el estilo con este formato', 'estilo-igual'), ('Pegar sin formato', 'pegar-simple'), ('Quitar formato', 'limpiar')])),
              ('Tabla', s.menu_tabla()), ('Página', M([('Configurar página…', 'hoja'), ('Columnas', M([('Una', "columnas('1')"), ('Dos', "columnas('2')"), ('Tres', "columnas('3')")]))]))],
-            [('Buscar y reemplazar…', 'reemplazar'), ('Contar palabras', 'contar'), ('Formato automático al escribir', 'auto'), ('Regla', 'regla'), ('Esquema', 'esquema')],
+            [('Buscar y reemplazar…', 'reemplazar'), ('Revisar ortografía…', 'revisar-ortografia'), ('Contar palabras', 'contar')],
+            [('Formato automático al escribir', 'auto'), *((revisor.AJUSTES[n][0], 'auto-' + n) for n in revisor.AJUSTES)], [ ('Regla', 'regla'), ('Esquema', 'esquema')],
             [('Exportar como', M([(t, "exportar('%s')" % e) for t, e in (('OpenDocument (.odt)', 'odt'), ('Texto enriquecido (.rtf)', 'rtf'), ('Texto simple (.txt)', 'txt'), ('Página web (.html)', 'html'), ('Libro electrónico (.epub)', 'epub'))]))])
 
     def alternar_auto(s): s.auto_on = not s.auto_on; s.avisar('Formato automático ' + ('activado' if s.auto_on else 'desactivado'))
@@ -615,7 +625,7 @@ class Texto(Edicion, Pagina):
     def herramientas(s, b):
         ed = lambda: s.celda or s; e = lambda: ed()._actual()[1]; B = b.boton; T = s.con_tabla; hl = lambda c: s.resaltar(c)
         B('buscar', 'oficina-buscar-symbolic', 'Buscar (Ctrl+F)', lambda: s.activate_action('win.buscar', None)); B('des', 'oficina-deshacer-symbolic', 'Deshacer (Ctrl+Z)', s.deshacer); B('reh', 'oficina-rehacer-symbolic', 'Rehacer (Ctrl+Shift+Z)', s.rehacer); B('imprimir', 'oficina-imprimir-symbolic', 'Imprimir (Ctrl+P)', lambda: s.activate_action('win.imprimir', None))
-        B('orto', 'oficina-ortografia-symbolic', 'Revisar ortografía', s.ortografia, True); B('brocha', 'oficina-brocha-symbolic', 'Copiar formato', lambda: ed().tomar_formato(), True); b.menu('zoom', 'Zoom', lambda c: menu_zoom(s, c), ancho=5); b.separar()
+        B('orto', 'oficina-ortografia-symbolic', 'Subrayar errores de ortografía', s.ortografia, True); B('brocha', 'oficina-brocha-symbolic', 'Copiar formato', lambda: ed().tomar_formato(), True); b.menu('zoom', 'Zoom', lambda c: menu_zoom(s, c), ancho=5); b.separar()
         b.menu('estilo', 'Estilo', lambda c: opciones([('<span %s>%s</span>' % (VISTA_ESTILO.get(k, 'size="small" weight="bold"'), t), k) for t, k in ESTILOS], s._estilo_actual(), s.estilo, c, 420), ancho=9); b.separar()
         b.menu('letra', 'Letra', lambda c: menu_letra(s.familias, e().get('fuente'), s.letra, c), ancho=8); b.separar()
         B('menos', 'oficina-menos-symbolic', 'Letra más chica (Ctrl+[)', lambda: s.tam(-1)); b.menu('tam', 'Tamaño', s._menu_tam, ancho=2).set_always_show_arrow(False); b.p['tam'].add_css_class('numero'); B('mast', 'oficina-mas-symbolic', 'Letra más grande (Ctrl+])', lambda: s.tam(1)); b.separar()
@@ -672,7 +682,7 @@ class Texto(Edicion, Pagina):
         b.p['fondo'].raya.poner((P.efectivo.get('sombra') if P else None) or ('5E5C64' if oscuro() else 'DEDDDA'))
         b.p['alinear'].set_icon_name('oficina-%s-symbolic' % {'center': 'center', 'right': 'right', 'end': 'right', 'both': 'fill'}.get(e.get('jc'), 'left')); t = s._tipo_lista(P.efectivo) if P else None
         for k, v in (('casillas', ('casilla', 'hecha')), ('puntos', ('bullet',)), ('numeros', ('decimal',))): b.marcar(k, t in v)
-        b.marcar('orto', s.orto_on); b.marcar('brocha', s.brocha); b.p['color'].raya.poner(e.get('color')); b.p['marca'].raya.poner(RESALTE.get(e.get('hl')) or e.get('fondo') or ('5E5C64' if oscuro() else 'DEDDDA')); b.p['modo'].set_icon_name('oficina-%s-symbolic' % ('ver' if s.solo else 'editar'))
+        revisor.poner_estados(s); b.marcar('orto', s.orto_on); b.marcar('brocha', s.brocha); b.p['color'].raya.poner(e.get('color')); b.p['marca'].raya.poner(RESALTE.get(e.get('hl')) or e.get('fondo') or ('5E5C64' if oscuro() else 'DEDDDA')); b.p['modo'].set_icon_name('oficina-%s-symbolic' % ('ver' if s.solo else 'editar'))
         b.p['des'].set_sensitive(bool(s.h.hechos) and not s.solo); b.p['reh'].set_sensitive(bool(s.h.deshechos) and not s.solo); s._pie(); s._aqui(); s.rh.queue_draw(); s.rv.queue_draw()
 
 
