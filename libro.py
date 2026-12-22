@@ -2,6 +2,7 @@
 import copy, csv, datetime as dt, io, re, warnings, zipfile
 import openpyxl
 from openpyxl.cell.cell import ERROR_CODES, ILLEGAL_CHARACTERS_RE, MergedCell
+from openpyxl.cell.rich_text import CellRichText, TextBlock
 from openpyxl.formula.translate import Translator
 from openpyxl.styles.colors import COLOR_INDEX
 from openpyxl.utils import get_column_letter as letra, column_index_from_string as num_col
@@ -10,6 +11,7 @@ from openpyxl.worksheet.filters import AutoFilter, FilterColumn, Filters
 from lxml import etree
 import estructura as E
 import formulas as F
+import reglas
 from estructura import NoSePuede
 
 MAXF, MAXC = F.MAXF, F.MAXC
@@ -35,8 +37,9 @@ _writer.write_cell = _celda_con_valor
 
 class Libro:
     def __init__(s, ruta=None):
-        s.riesgos = []; s.viejos = {}; s.editado = False
-        if ruta:
+        s.riesgos = []; s.viejos = {}; s.editado = False; s._vistas = {}; s.rev = 0
+        if isinstance(ruta, openpyxl.Workbook): s.w, ruta = ruta, None          # ya leído (CSV)
+        elif ruta:
             with warnings.catch_warnings():
                 warnings.simplefilter('ignore')
                 s.w = openpyxl.load_workbook(ruta, rich_text=True, keep_vba=ruta.lower().endswith('.xlsm'))
@@ -213,7 +216,14 @@ class Libro:
     def anotar(s, atras, adelante, h=None, foco=None):
         s.hechos.append((atras, adelante, h, foco)); s.deshechos.clear(); s.recalcular()
 
-    def recalcular(s): s.editado = True; s.m.limpiar()
+    def recalcular(s): s.editado = True; s.rev += 1; s.m.limpiar(); s._vistas.clear()
+
+    def formato_de(s, h, f, c):
+        """Lo que cambia el formato condicional en la celda ({'fondo', 'color', 'b'...}) o None."""
+        if not len(h.conditional_formatting): return None
+        v = s._vistas.get(h)
+        if v is None: v = s._vistas[h] = reglas.Vista(s, h)
+        return v.en(f, c)
 
     def deshacer(s, rehacer=False):
         de, a = (s.deshechos, s.hechos) if rehacer else (s.hechos, s.deshechos)
@@ -317,6 +327,39 @@ class Libro:
             lst[:] = [g for g, _ in x]
             for g, a in x: g.anchor = a
         a = foto(); f(); z = foto(); s.anotar(lambda: poner(a), lambda: poner(z))
+
+    # ----- reemplazar -----
+    def reemplazar(s, h, celdas, patron, nuevo):
+        """Cambia lo que encuentra `patron` (re) en esas celdas, en un solo paso de deshacer.
+
+        Las fórmulas y los errores no se tocan, ni las celdas escondidas. Un texto sigue siendo texto aunque quede como
+        número o empiece con =; un número o fecha se vuelve a leer como si se tecleara. Devuelve (celdas cambiadas,
+        {'fórmula', 'escondida', 'formato': cuántas se dejaron igual})."""
+        filas = {k for k, d in h.row_dimensions.items() if d.hidden}
+        cols = {c for k, d in h.column_dimensions.items() if d.hidden for c in range(d.min or num_col(k), (d.max or num_col(k)) + 1)}
+        nuevos, dejadas = {}, {'fórmula': 0, 'escondida': 0, 'formato': 0}
+        pone = lambda m: nuevo
+        for k in celdas:
+            x = h._cells.get(k)
+            v = getattr(x, 'value', None)
+            if v is None: continue
+            if k[0] in filas or k[1] in cols: dejadas['escondida'] += 1; continue
+            if x.data_type in 'fe': dejadas['fórmula'] += 1; continue
+            t = str(v) if isinstance(v, (str, list)) else s.editable(h, *k)
+            z = patron.sub(pone, t)
+            if z == t: dejadas['formato'] += 1; continue              # solo coincide con el formato: $, comas, nombre del mes
+            if len(z) > 32767: raise NoSePuede('El texto de %s quedaría demasiado largo' % x.coordinate)
+            nuevos[k] = z
+
+        def aplicar():
+            for k, z in nuevos.items():
+                x = h._cells[k]
+                if not z: x.value = None
+                elif isinstance(x.value, CellRichText): x.value = _en_tramos(x.value, patron, nuevo)
+                elif isinstance(x.value, str) or z[0] == '=': x.value, x.data_type = ILLEGAL_CHARACTERS_RE.sub('', z), 's'
+                else: s.poner(h, *k, z)
+        if nuevos: s.cambio(h, nuevos, aplicar)
+        return len(nuevos), dejadas
 
     # ----- copiar, rellenar, ordenar -----
     def a_tsv(s, h, r):
@@ -454,6 +497,18 @@ class Libro:
         if s.w.calculation: s.w.calculation.fullCalcOnLoad = True
         try: s.w.save(ruta)
         finally: del s.w._calcular
+
+
+def _en_tramos(r, patron, nuevo):
+    """Reemplaza en un texto con formato por partes: lo nuevo toma el formato de donde empezaba lo hallado."""
+    tramos = [[t.text if isinstance(t, TextBlock) else t, t] for t in r]
+    inicio = [sum(len(t) for t, _ in tramos[:i]) for i in range(len(tramos))]
+    for m in reversed(list(patron.finditer(''.join(t for t, _ in tramos)))):
+        a, z = m.span()
+        for q, i in reversed(list(zip(tramos, inicio))):
+            p, u = max(a - i, 0), min(z - i, len(q[0]))
+            if p < u: q[0] = q[0][:p] + (nuevo if a >= i else '') + q[0][u:]
+    return CellRichText([TextBlock(o.font, t) if isinstance(o, TextBlock) else t for t, o in tramos if t])
 
 
 def _conocida(a):
