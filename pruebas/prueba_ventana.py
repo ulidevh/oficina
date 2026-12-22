@@ -271,6 +271,154 @@ def herramientas(v):
     v.set_default_size(920, 720); yield
 
 
+def datos(v):
+    """Reglas de color, listas desplegables, reemplazar, CSV y mover filas en una hoja que trae de todo."""
+    import openpyxl, reglas as Q
+    from prueba_libro_estructura import completo
+    avisos = []; v.set_default_size(1500, 760); f = os.path.join(tmp, 'completo.xlsx'); completo().save(f); v.abrir_ruta(f); yield; yield
+    p = v.pag; r = p.r; p.avisar = avisos.append; assert p.l.formato_de(p.h, 6, 3)['fondo'] == 'FFC7CE', 'las reglas del archivo se ven'
+    r.ir(6, 3); v.activate_action('hoja.masfila', None); assert p.h.tables['Ventas'].ref == 'B3:E9' and not avisos, avisos
+    p.deshacer()
+    assert p.h.tables['Ventas'].ref == 'B3:E8'
+    r.ir(3, 2)
+    p.filas('f', -1)
+    assert 'encabezado de la tabla' in avisos.pop() and p.h['B3'].value == 'Mes'
+    r.ir(5, 7)
+    assert r.boton_lista()
+    p.escribir((5, 7), 'Coco')
+    assert 'no está en la lista' in avisos.pop() and p.h['G5'].value is None
+    p.escribir((5, 7), 'luz')
+    assert p.h['G5'].value == 'luz' and not avisos
+    x, y, w, h = r.boton_lista(); r._baja(type('G', (), {'get_current_event_state': lambda s: Gdk.ModifierType(0)})(), x + 5, y + 5); yield; yield
+    assert p.p_lista.get_visible() and r.arrastre is None
+    captura(v, 'd1-lista')
+    captura(p.p_lista, 'd1b-lista')
+    p.p_lista.elige(p.p_lista.l.get_row_at_index(1))
+    yield
+    assert p.h['G5'].value == 'Agua', p.h['G5'].value
+    assert r._tecla(None, Gdk.KEY_Down, 0, Gdk.ModifierType.ALT_MASK); yield; p.p_lista.popdown(); yield
+    # crear desde los diálogos
+    r.ir(2, 11)
+    r.ir(8, 11, True)
+    v.activate_action('hoja.lista', None)
+    yield
+    yield
+    d = p.d_lista
+    captura(v, 'd2-lista-nueva')
+    d.filas[0].set_text('Alta, Media, Baja')
+    d.listo()
+    yield
+    r.ir(2, 11)
+    p.elegir_de_lista()
+    yield
+    p.p_lista.elige(p.p_lista.l.get_row_at_index(2))
+    yield
+    assert p.h['K2'].value == 'Baja' and Q.lista_en(p.h, 8, 11)
+    r.ir(2, 11); r.ir(3, 11, True); v.activate_action('hoja.quitalista', None); assert not Q.lista_en(p.h, 2, 11) and Q.lista_en(p.h, 4, 11)
+    n = len(Q.todas(p.h))
+    r.ir(4, 8)
+    r.ir(6, 8, True)
+    p.activate_action('hoja.regla', GLib.Variant('s', 'contiene'))
+    yield
+    yield
+    d = p.d_regla
+    captura(v, 'd3-regla')
+    d.filas[1].set_text('')
+    assert d.listo() is None and avisos.pop()
+    d.filas[1].set_text('ga')
+    d.filas[3].set_selected(2)
+    d.listo()
+    yield
+    assert len(Q.todas(p.h)) == n + 1 and p.l.formato_de(p.h, 6, 8)['fondo'] == 'C6EFCE'
+    v.activate_action('hoja.reglas', None)
+    yield
+    yield
+    captura(v, 'd4-reglas')
+    d = p.d_reglas
+    assert len(d.filas) == n + 1
+    d.quitar(0)
+    assert len(d.filas) == n and not p.l.formato_de(p.h, 6, 8)
+    d.close()
+    yield
+    p.deshacer()
+    r.ir(1, 1)
+    yield
+    captura(v, 'd5-hoja')
+    r.ir(4, 8); r.ir(6, 8, True); v.activate_action('hoja.quitareglas', None); assert not p.l.formato_de(p.h, 6, 8)
+    # reemplazar desde la ventana
+    v.nuevo('xlsx'); yield; q = v.pag; q.avisar = avisos.append
+    for i, t in enumerate(('luz y sol', 'Luz', '=A1&"luz"', 'traslúcido luz'), 1): q.escribir((i, 1), t)
+    q.r.ir(1, 1); q.escribir((6, 1), 'luz'); q.h.row_dimensions[6].hidden = True; q.r.refrescar(); k = len(q.l.hechos)
+    v.abrir_busqueda(True); v.busca.set_text('luz'); v._buscar(0); assert v.cuenta.get_label() == '1 de 5' and v.mayus.get_visible(), v.cuenta.get_label()
+    v.cambia.set_text('sal'); v._reemplazar(False); assert q.h['A1'].value == 'sal y sol' and q.r.act == (2, 1) and q.h['A2'].value == 'Luz', q.r.act
+    v.mayus.set_active(True)
+    assert q.cuantos[1] == 3, q.cuantos
+    v.mayus.set_active(False)
+    v._reemplazar(True)
+    assert [q.h.cell(i, 1).value for i in (1, 2, 3, 4, 6)] == ['sal y sol', 'sal', '=A1&"luz"', 'traslúcido sal', 'luz']
+    assert avisos == ['Sin cambiar: 1 con fórmula, 1 escondidas'], avisos
+    avisos.clear()
+    assert len(q.l.hechos) == k + 2
+    q.deshacer()
+    assert q.h['A2'].value == 'Luz' and q.h['A4'].value == 'traslúcido luz'
+    q.r.ir(3, 1)
+    assert q.reemplazar('luz', 'x') == 0 and q.h['A3'].value == '=A1&"luz"' and 'fórmula' in avisos.pop() and q.r.act == (4, 1)
+    v.barra_b.set_search_mode(False)
+    yield
+    # CSV
+    g = os.path.join(tmp, 'gastos.csv')
+    open(g, 'wb').write('Código;Año\n007;1,5\n'.encode('cp1252'))
+    v.abrir_ruta(g)
+    yield
+    yield
+    c = v.pag
+    assert c is not q and c.ruta is None and c.modificado and v._nombre(c) == 'gastos.xlsx'
+    assert (c.h['A1'].value, c.h['A2'].value, c.h['B2'].value) == ('Código', '007', 1.5)
+    captura(v, 'd6-csv')
+    c.escribir((3, 2), '=B2*2')
+    c.a_csv(g)
+    assert open(g, 'rb').read() == '\ufeffCódigo,Año\r\n007,1.5\r\n,3\r\n'.encode()
+    elegido = []; v._elegir = lambda n, e, al, p: (elegido.append(n), al(g)); v.activate_action('hoja.csv', None); assert elegido == ['gastos.csv']
+    c.hoja_nueva()
+    preguntas = []
+    viejo = v._preguntar
+    v._preguntar = lambda *a: (preguntas.append(a[0]), a[3]('si'))
+    c.exportar_csv()
+    assert preguntas == ['Solo se exporta «Hoja 1»'] and len(elegido) == 2, preguntas
+    del v._elegir, v._preguntar
+    # en ventana angosta todo sigue en «Más»
+    v.tabs.set_selected_page(next(t for t in v.paginas() if t.get_child() is p))
+    v.set_default_size(620, 700)
+    yield
+    yield
+    yield
+    assert not p.barra_f.p['reglas'].get_visible() and p.barra_f.p['mas'].get_visible()
+    m = p.barra_f.p['mas']
+    m.popup()
+    yield
+    yield
+    ts = [w.get_label() for w in hijos(m.get_popover()) if isinstance(w, Gtk.Label)]
+    captura(v, 'd7-angosta')
+    m.popdown()
+    yield
+    for t in ('Formato condicional…', 'Crear o cambiar lista…', 'Exportar esta hoja a CSV…', 'Filas arriba'): assert t in ts, (t, ts)
+    v.set_default_size(1700, 760)
+    yield
+    yield
+    assert p.barra_f.p['reglas'].get_visible()
+    captura(v, 'd8-ancha')
+    m = p.barra_f.p['reglas']
+    m.popup()
+    yield
+    yield
+    captura(m.get_popover(), 'd9-menu')
+    m.popdown()
+    yield
+    for t in v.paginas():
+        if t.get_child() in (p, q, c): t.get_child().modificado = False; v.tabs.close_page(t)
+    v.set_default_size(920, 720); yield
+
+
 def autoguardado(v):
     import docx, openpyxl
     def espera(t):
@@ -331,7 +479,7 @@ def P_ancla(*a):
 
 def pasos(v):
     yield; captura(v, '0-inicio')
-    partes = [teclear, como_docs, texto, word, hoja, herramientas] + [diapositivas, laminas, objetos, atajos, autoguardado]
+    partes = [teclear, como_docs, texto, word, hoja, herramientas, datos] + [diapositivas, laminas, objetos, atajos, autoguardado]
     solo = sys.argv[2:]; assert set(solo) <= {f.__name__ for f in partes}, solo
     for f in partes:
         if not solo or f.__name__ in solo: yield from f(v)
