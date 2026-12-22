@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 30
     env: {LANG: C.UTF-8}
     steps:
-      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates python3-gi python3-pip gir1.2-gtk-4.0 gir1.2-adw-1 xvfb xauth openbox hunspell-es libenchant-2-2 fonts-liberation fonts-dejavu-core adwaita-icon-theme librsvg2-common libreoffice-writer libreoffice-calc
+      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates python3-gi python3-pip gir1.2-gtk-4.0 gir1.2-adw-1 xvfb xauth openbox hunspell-es libenchant-2-2 fonts-liberation fonts-dejavu-core adwaita-icon-theme librsvg2-common
       - uses: actions/checkout@v4
       - run: python3 -m pip install --target lib -r requisitos.txt
       - run: python3 -m unittest discover -v -s pruebas -p 'prueba_[dfls]*.py'
