@@ -1,4 +1,4 @@
-"""Abre la app, la usa y guarda capturas. Uso: python3 pruebas/prueba_ventana.py CARPETA  (datos temporales, no toca los tuyos)"""
+"""Abre la app, la usa y guarda capturas. Uso: python3 pruebas/prueba_ventana.py CARPETA [PARTE...]  (sin partes corre todas; datos temporales, no toca los tuyos)"""
 import os, sys, tempfile, time, traceback
 AQUI = os.path.dirname(os.path.realpath(__file__)); sys.path[:0] = [AQUI, os.path.dirname(AQUI)]
 tmp = tempfile.mkdtemp(); os.environ['XDG_DATA_HOME'] = os.path.join(tmp, 'datos')
@@ -332,7 +332,9 @@ def P_ancla(*a):
 def pasos(v):
     yield; captura(v, '0-inicio')
     partes = [teclear, como_docs, texto, word, hoja, herramientas] + [diapositivas, laminas, objetos, atajos, autoguardado]
-    for f in partes: yield from f(v)
+    solo = sys.argv[2:]; assert set(solo) <= {f.__name__ for f in partes}, solo
+    for f in partes:
+        if not solo or f.__name__ in solo: yield from f(v)
     Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK); yield
     for i, t in enumerate(v.paginas()): v.tabs.set_selected_page(t); yield; yield; captura(v, '9-oscuro-%d' % i)
     for t in v.paginas(): t.get_child().modificado = False
@@ -349,4 +351,4 @@ def activar(a):
 
 
 if __name__ == '__main__':
-    app.connect('activate', activar); O.App.do_activate = lambda s: None; app.run([]); print('FALLO' if fallo else 'TODO BIEN'); sys.exit(bool(fallo))
+    app.connect('activate', activar); app.ventana = lambda: None; app.run([]); print('FALLO' if fallo else 'TODO BIEN'); sys.exit(bool(fallo))
