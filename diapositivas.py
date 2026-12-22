@@ -1146,13 +1146,7 @@ class Diapositivas(Pagina):
 
     def _sin_lugar(s, n):
         """True si el menú n sirve ahora pero no cupo en la barra."""
-        return n in s.armar and n not in s.barra_f.fuera and s.barra_f.get_mapped() and not s.barra_f.p[n].get_visible()
-
-    def abrir_menu(s, n):
-        if not s._sin_lugar(n): return super().abrir_menu(n)
-        q = Gtk.Popover(); q.add_css_class('formato'); q.set_parent(s.barra_f.p['mas'])
-        q.set_child(s.armar[n][1](q.popdown)); s.suelto = q
-        q.connect('closed', lambda q: GLib.idle_add(lambda: (q.unparent(), s.enfocar(), s.sincronizar()) and False)); q.popup()
+        return n in s.angostos and n not in s.barra_f.fuera and s.barra_f.get_mapped() and not s.barra_f.p[n].get_visible()
 
     def _mas(s, c):
         f = s.lz.figura(); luego = lambda f: lambda: GLib.timeout_add(150, lambda: f() and False); x = f._element.tag if f is not None else None
@@ -1161,11 +1155,11 @@ class Diapositivas(Pagina):
         l += ([('Agrupar', s.agrupar)] if len(s.lz.elegidas()) > 1 else []) + ([('Desagrupar', s.desagrupar)] if x == qn('p:grpSp') else []) + ([('Girar 90° a la derecha', lambda: s.girar(90))] if x not in (None, qn('p:graphicFrame')) else []) + ([('Interlineado 1.5', lambda: s.interlineado(1.5))] if x == qn('p:sp') else [])
         l += [('Revisar ortografía…', luego(lambda: revisor.abrir(s))), ('Insertar tabla', s.insertar_tabla), ('Insertar imagen…', lambda: s.pedir_imagen()), ('Comentario…', luego(s.comentar)), ('Ocultar las notas del orador' if s.orador.get_visible() else 'Notas del orador', luego(s.ver_notas)), ('Buscar y reemplazar…', luego(lambda: s.get_root().abrir_busqueda(True))), ('Presentar desde el principio', luego(lambda: s.presentar(0))), ('Vista del presentador', luego(s.presentador)), ('Duplicar diapositiva', s.duplicar), ('Quitar los números de diapositiva' if L.hay_numeros(s.p) else 'Numerar las diapositivas', s.numerar),
               ('Imprimir…', lambda: s.activate_action('win.imprimir', None)), ('Mostrar u ocultar las reglas', lambda: [r.set_visible(not r.get_visible()) for r in (s.rh, s.rv)])]
-        l = [(s.armar[n][0] + '…', luego(lambda n=n: s.abrir_menu(n))) for n in ('fondo', 'diseno', 'tema', 'trans') if s._sin_lugar(n)] + l
+        l = [(s.angostos[n] + '…', luego(lambda n=n: s.abrir_menu(n))) for n in ('fondo', 'diseno', 'tema', 'trans') if s._sin_lugar(n)] + l
         return opciones(l, None, lambda f: f(), c)
 
     def herramientas(s, b):
-        s.armar = {}          # menús que en ventana angosta pasan a «Más»: nombre -> (título, armar)
+        s.angostos = {}          # menús que en ventana angosta pasan a «Más»: nombre -> título
         e = lambda: s._ef() or {}; B = b.boton; ds = lambda: list(s.p.slide_layouts); dis = lambda c, al, el=None: caja(muestras([(l.name or 'Diseño %d' % (i + 1), i, s._ver_diseno(l)) for i, l in enumerate(ds())], 3, 96, int(96 * s.pin.alto / s.pin.ancho), al, c, el))
         def todas(c, al, l): q = Gtk.CheckButton(label='En todas las diapositivas'); return caja(l(lambda x: (c(), al(x, q.get_active()))), q, vertical=True)
         B('buscar', 'oficina-buscar-symbolic', 'Buscar (Ctrl+F)', lambda: s.activate_action('win.buscar', None)); B('nueva', 'oficina-mas-symbolic', 'Diapositiva nueva', lambda: s.agregar()); b.menu('nuevas', 'Elegir diseño de la diapositiva nueva', lambda c: dis(c, s.agregar), 'oficina-flecha-symbolic').set_always_show_arrow(False); B('imagen', 'oficina-imagen-symbolic', 'Insertar imagen', lambda: s.pedir_imagen()); b.menu('tabla', 'Insertar tabla', s._nueva_tabla, 'oficina-tabla-symbolic').set_always_show_arrow(False); b.separar()
@@ -1182,7 +1176,7 @@ class Diapositivas(Pagina):
         b.tinte('color', 'Color del texto', lambda c: paleta(COLORES, lambda x: (c(), s.color(x))), 'oficina-letra-symbolic'); b.menu('alinear', 'Alineación', lambda c: fila(*[boton('oficina-%s-symbolic' % i, t, lambda k=k: (c(), s.alinear(k))) for k, i, t in (('l', 'left', 'Izquierda'), ('ctr', 'center', 'Centro'), ('r', 'right', 'Derecha'))]), 'oficina-left-symbolic')
         b.menu('interlinea', 'Interlineado', lambda c: opciones([('Sencillo', 1.0), ('1.15', 1.15), ('1.5', 1.5), ('Doble', 2.0)], s._interlineado(), s.interlineado, c), 'oficina-interlineado-symbolic').set_always_show_arrow(False); b.separar()
         for n, t, f in (('fondo', 'Fondo', lambda c: todas(c, s.fondo, lambda al: paleta(RELLENOS_F, al))), ('diseno', 'Diseño', lambda c: dis(c, lambda i: s.disenar(ds()[i]), next((i for i, l in enumerate(ds()) if l == s.dia.slide_layout), None))), ('tema', 'Tema', lambda c: muestras([(n, n, _ver_tema(n)) for n in L.TEMAS], 3, 96, 54, s.tematizar, c, L.tema_de(s.dia.slide_layout.slide_master))),
-                        ('trans', 'Transición', lambda c: todas(c, s.transicion, lambda al: opciones(L.TRANS, L.leer_trans(s.dia), al, lambda: None)))): s.armar[n] = (t, f); b.menu(n, t, f, ancho=len(t)).set_always_show_arrow(False); b.texto(n, t); b.p[n].l.set_ellipsize(Pango.EllipsizeMode.NONE); b.separar()
+                        ('trans', 'Transición', lambda c: todas(c, s.transicion, lambda al: opciones(L.TRANS, L.leer_trans(s.dia), al, lambda: None)))): s.angostos[n] = t; b.menu(n, t, f, ancho=len(t)).set_always_show_arrow(False); b.texto(n, t); b.p[n].l.set_ellipsize(Pango.EllipsizeMode.NONE); b.separar()
         b.menu('mas', 'Más', s._mas, 'oficina-puntos-symbolic').set_always_show_arrow(False)
         b.c.append(Gtk.Box(hexpand=True)); B('ver', 'oficina-presentar-symbolic', 'Presentar (F5)', s.presentar); b.menu('opver', 'Opciones para presentar', s._opciones_presentar, 'oficina-flecha-symbolic').set_always_show_arrow(False); B('plegar', 'oficina-plegar-symbolic', 'Ocultar la barra (F10)', lambda: s.activate_action('win.formato', None)); b.fuera = set(s.TEX + s.FIG + s.OBJ); b.adaptar('opver', 'notas', 'celdas', 'organizar', 'girar', 'interlinea', 'tabla', 'imprimir', 'buscar', 'nota', 'imagen', 'brocha', 'u', 'nuevas', 'letra', 'zoom', 'reh', 'alinear', 'menos', 'mast', 'linea', 'trans', 'tema', 'diseno', 'fondo')
 

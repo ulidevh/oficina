@@ -232,15 +232,19 @@ class Barra(Gtk.ScrolledWindow):
         if w < 2: return False
         if s.temporal: return False
         for n, b in s.p.items(): b.set_visible(n not in s.fuera)
+        s._separadores()
         for n in s.sobran:
             if s.c.measure(Gtk.Orientation.HORIZONTAL, -1)[1] <= w: break
             s.p[n].set_visible(False)
+            s._separadores()          # también ocupan lugar: sin esto, lo que cabe cambia de una vez a otra
+        return False
+    def _separadores(s):
+        """Deja visibles solo los separadores que separan algo."""
         h, hay, ult = s.c.get_first_child(), False, None            # sin separadores dobles ni sueltos
         while h:
             if isinstance(h, Gtk.Separator): h.set_visible(hay); ult, hay = (h if hay else ult), False
             elif h.get_visible() and not isinstance(h, Gtk.Box): hay = True
             h = h.get_next_sibling()
-        return False
     def abrir(s, b):
         """Abre el menú de un botón. Si no cabía en la barra, lo muestra mientras el menú esté abierto."""
         if s.temporal and s.temporal is not b: s._recoger()

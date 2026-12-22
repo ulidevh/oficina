@@ -297,7 +297,7 @@ def orador(v):
     while p.rehacer(): pass
     assert len(p.p.slides) == 3 and 'azul' in L.leer_orador(p.p.slides[2])
     v.set_default_size(420, 700); yield; yield; captura(v, '8t-notas-angosta'); m = p.barra_f.p['mas']; assert m.get_visible() and not p.barra_f.p['notas'].get_visible(); m.popup(); yield; yield; captura(m.get_popover(), '8u-mas-angosta'); m.popdown(); yield
-    ok, c = m.compute_bounds(p.barra_f); assert c.get_x() + c.get_width() <= p.barra_f.get_width(), '«Más» no cabe en la ventana angosta'; p.activate_action('dia.menu', GLib.Variant('s', 'tema')); yield; assert p.suelto.get_visible(); p.suelto.popdown(); yield; yield
+    ok, c = m.compute_bounds(p.barra_f); assert c.get_x() + c.get_width() <= p.barra_f.get_width(), '«Más» no cabe en la ventana angosta'; p.activate_action('dia.menu', GLib.Variant('s', 'tema')); yield; yield; q = p.barra_f.p['tema'].get_popover(); assert q.get_visible(); q.popdown(); yield; yield
     p.modificado = False; v.tabs.close_page(v.tabs.get_selected_page()); v.set_default_size(920, 720); yield
 
 
