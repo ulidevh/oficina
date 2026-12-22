@@ -4,14 +4,29 @@ from weakref import WeakMethod
 import gi
 gi.require_version('Gtk', '4.0'); gi.require_version('Adw', '1')
 from gi.repository import Adw, Gdk, GLib, GObject, Graphene, Gsk, Gtk, Pango
-from sistema import MAC, MANDO, atajo
+from sistema import MAC, MANDO, SUBINDICE, atajo
 
 COLORES = [('Automático', None), ('Gris', '5E5C64'), ('Rojo', 'C01C28'), ('Naranja', 'C64600'), ('Verde', '26A269'), ('Azul', '1A5FB4'), ('Morado', '813D9C')]
 FONDOS = [('Sin color', None), ('Gris', 'DEDDDA'), ('Rojo', 'F9D4D6'), ('Amarillo', 'F9F06B'), ('Verde', 'C6F0D3'), ('Azul', 'CFE3FB'), ('Morado', 'E6D5EE')]
 
 # Atajos de las acciones del documento (doc.*)
-ATAJOS_DOC = {'enlace': '<Ctrl>k', 'reemplazar': '<Ctrl>h', 'pegar-simple': '<Ctrl><Shift>v', 'limpiar': '<Ctrl>backslash', 'salto': '<Ctrl>Return', 'comentar': '<Ctrl><Alt>m', 'nota-pie': '<Ctrl><Alt>f', 'contar': '<Ctrl><Shift>c', 'tachado': '<Alt><Shift>5', 'super': '<Ctrl>period', 'sub': '<Ctrl>comma',
-          "alinear('left')": '<Ctrl><Shift>l', "alinear('center')": '<Ctrl><Shift>e', "alinear('right')": '<Ctrl><Shift>r', "alinear('both')": '<Ctrl><Shift>j', "lista('decimal')": ['<Ctrl><Shift>7', '<Ctrl><Shift>slash'], "lista('bullet')": ['<Ctrl><Shift>8', '<Ctrl><Shift>parenleft'], "lista('casilla')": ['<Ctrl><Shift>9', '<Ctrl><Shift>parenright'], 'subir': '<Alt><Shift>Up', 'bajar': '<Alt><Shift>Down'}
+ATAJOS_DOC = {'enlace': '<Ctrl>k', 'pegar-simple': '<Ctrl><Shift>v', 'limpiar': '<Ctrl>backslash', 'salto': '<Ctrl>Return', 'comentar': ['<Ctrl><Alt>m', '<Ctrl><Alt><Shift>m'], 'nota-pie': ['<Ctrl><Alt>f', '<Ctrl><Alt><Shift>f'], 'contar': '<Ctrl><Shift>c', 'revisar-ortografia': 'F7', 'tachado': ['<Alt><Shift>5', '<Ctrl><Shift>x'], 'super': '<Ctrl>period', 'sub': SUBINDICE,
+          "alinear('left')": '<Ctrl><Shift>l', "alinear('center')": '<Ctrl><Shift>e', "alinear('right')": '<Ctrl><Shift>r', "alinear('both')": '<Ctrl><Shift>j', "lista('decimal')": ['<Ctrl><Shift>F7', '<Ctrl><Shift>7', '<Ctrl><Shift>ampersand', '<Ctrl><Shift>slash'], "lista('bullet')": ['<Ctrl><Shift>F8', '<Ctrl><Shift>8', '<Ctrl><Shift>asterisk', '<Ctrl><Shift>parenleft'], "lista('casilla')": ['<Ctrl><Shift>F9', '<Ctrl><Shift>9', '<Ctrl><Shift>parenright'], 'subir': '<Alt><Shift>Up', 'bajar': '<Alt><Shift>Down'}
+
+# Cutefish usa Ctrl+Super (lo que la app recibe como Ctrl+Alt) para escritorios y ventanas: con flechas, A, F, M, V y 1-8 se usa Ctrl+Alt+Shift.
+# Atajos de la hoja de cálculo (hoja.*) y de las diapositivas (dia.*). menu('x') abre el menú x de la barra de formato.
+ATAJOS_HOJA = {'revisar-ortografia': 'F7', 'masfila': '<Ctrl><Alt><Shift>Up', 'masfila-abajo': '<Ctrl><Alt><Shift>Down', 'mascol': '<Ctrl><Alt><Shift>Left', 'mascol-der': '<Ctrl><Alt><Shift>Right', 'quitafila': '<Ctrl><Alt>BackSpace', 'quitacol': '<Ctrl><Alt>Delete',
+               'hoja-nueva': '<Shift>F11', 'az': '<Ctrl><Alt><Shift>a', 'za': '<Ctrl><Alt><Shift>z', 'unir': '<Ctrl><Alt>u', 'fijar': '<Ctrl><Alt>i', 'filtro': '<Ctrl><Shift>f', 'ajustar': '<Ctrl><Alt>w', 'suma': '<Alt>equal', 'funcion': '<Shift>F3',
+               'moneda': ['<Ctrl><Shift>4', '<Ctrl><Shift>dollar'], 'porcentaje': ['<Ctrl><Shift>5', '<Ctrl><Shift>percent'], 'menosd': '<Ctrl><Alt>comma', 'masd': '<Ctrl><Alt>period', 'bordes': ['<Ctrl><Shift>7', '<Ctrl><Shift>ampersand'], 'sinbordes': ['<Ctrl><Shift>minus', '<Ctrl><Shift>underscore'], 'valores': '<Ctrl><Alt><Shift>v',
+               "alinear('left')": '<Ctrl><Shift>l', "alinear('center')": '<Ctrl><Shift>e', "alinear('right')": '<Ctrl><Shift>r', 'grafica': '<Ctrl><Alt>g', 'comentar': '<Ctrl><Alt><Shift>m', 'enlace': '<Ctrl>k', 'limpiar': '<Ctrl>backslash',
+               "menu('fondo')": '<Ctrl><Alt>b', "menu('color')": '<Ctrl><Alt>c', "menu('num')": '<Ctrl><Alt>n', "menu('borde')": '<Ctrl><Alt><Shift>b'}
+ATAJOS_DIA = {'revisar-ortografia': 'F7', 'agregar': '<Ctrl>m', 'duplicar': '<Ctrl>d', 'subir': '<Alt><Shift>Up', 'bajar': '<Alt><Shift>Down', 'quitar': '<Ctrl><Alt>BackSpace', 'texto': '<Ctrl><Alt>x', 'tabla': '<Ctrl><Alt>t', 'imagen': '<Ctrl><Alt>i',
+              'comentar': '<Ctrl><Alt><Shift>m', "menu('forma')": '<Ctrl><Alt>s', "menu('fondo')": '<Ctrl><Alt>b', "menu('diseno')": '<Ctrl><Alt>d', "menu('tema')": '<Ctrl><Alt>e', "menu('trans')": '<Ctrl><Alt>r', "menu('organizar')": '<Ctrl><Alt>o',
+              "alinear('l')": '<Ctrl><Shift>l', "alinear('ctr')": '<Ctrl><Shift>e', "alinear('r')": '<Ctrl><Shift>r', 'notas': '<Ctrl><Alt>n', 'presentador': '<Shift>F5'}
+
+
+_UMASK = os.umask(0)          # se lee una sola vez: cambiarla afecta a todos los hilos
+os.umask(_UMASK)
 
 
 def guardar_atomico(ruta, escribir):
@@ -23,7 +38,7 @@ def guardar_atomico(ruta, escribir):
         escribir(tmp)
         if os.path.exists(real): shutil.copymode(real, tmp)
         else:
-            m = os.umask(0); os.umask(m); os.chmod(tmp, 0o666 & ~m)
+            os.chmod(tmp, 0o666 & ~_UMASK)
         with open(tmp, 'rb') as f: os.fsync(f.fileno())
         os.replace(tmp, real)
     except BaseException:
@@ -85,7 +100,10 @@ class Pagina(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.VERTICAL); s.escala = 1.0
         s.avisar = lambda t: None            # la ventana lo conecta a sus avisos
         s.pedir_imagen = s.pedir_enlace = lambda: None
-        s.barra_f = None; s._sinc = 0; s.add_css_class('color-' + s.ext[1:])
+        s.barra_f = None; s._sinc = 0; s.grupos = {}; s.add_css_class('color-' + s.ext[1:])
+    def insert_action_group(s, n, g):
+        """Guarda los grupos (doc, hoja, dia) para que la ventana los publique: los atajos de la app se buscan desde la ventana, no desde la pestaña."""
+        s.grupos[n] = g; Gtk.Widget.insert_action_group(s, n, g)
     def con_barra(s, contenido, encima=False, tarjeta=None):
         """Pone la barra flotante: encima del contenido o en su propio renglón."""
         s.barra_f = Barra(s); s.herramientas(s.barra_f)
@@ -94,6 +112,13 @@ class Pagina(Gtk.Box):
             o = Gtk.Overlay(child=contenido, vexpand=True); s.barra_f.set_valign(Gtk.Align.START); o.add_overlay(s.barra_f); s.append(o)
         else: s.append(s.barra_f); s.append(contenido)
         s.sincronizar()
+    def abrir_menu(s, n):
+        """Abre el menú n de la barra de formato, como si se pulsara (lo usan los atajos y la Touch Bar)."""
+        b = s.barra_f.p.get(n) if s.barra_f else None
+        if b is None: return
+        if n in s.barra_f.fuera: return s.avisar('«%s» no se usa con lo que está elegido' % b.get_tooltip_text())
+        if not s.barra_f.get_mapped(): return s.avisar('Muestra la barra de formato (F10) para usar «%s»' % b.get_tooltip_text())
+        s.barra_f.abrir(b)
     def ver_barra(s, v):
         if s.barra_f: s.barra_f.set_visible(v)
     def sincronizar(s):
@@ -198,22 +223,55 @@ class Barra(Gtk.ScrolledWindow):
     """Barra de formato flotante. Guarda sus piezas en .p para que la página las ponga al día."""
     def __init__(s, pag):
         super().__init__(vscrollbar_policy=Gtk.PolicyType.NEVER, hscrollbar_policy=Gtk.PolicyType.EXTERNAL, propagate_natural_width=True, propagate_natural_height=True, halign=Gtk.Align.CENTER)
-        s.pag, s.p, s.fuera, s.sobran = pag, {}, set(), (); s.c = caja(esp=2); s.c.add_css_class('flotante'); s.set_child(s.c); s.add_css_class('marco-flotante')
+        s.temporal = None; s.pag, s.p, s.fuera, s.sobran = pag, {}, set(), (); s.c = caja(esp=2); s.c.add_css_class('flotante'); s.set_child(s.c); s.add_css_class('marco-flotante')
     def adaptar(s, *sobran):
         """Ocupa todo el ancho y esconde piezas, en ese orden, cuando no caben."""
         [s.p[n].set_visible(False) for n in s.fuera]; s.sobran = sobran; s.set_halign(Gtk.Align.FILL); s.set_hexpand(True); s.c.remove_css_class('flotante'); s.c.add_css_class('en-tarjeta'); s.add_css_class('pildora'); s.get_hadjustment().connect('notify::page-size', lambda a, _: GLib.idle_add(s._cabe, priority=GLib.PRIORITY_HIGH)); s.connect('map', lambda *_: GLib.idle_add(s._cabe, priority=GLib.PRIORITY_HIGH))
     def _cabe(s):
         w = s.get_width()
         if w < 2: return False
+        if s.temporal: return False
         for n, b in s.p.items(): b.set_visible(n not in s.fuera)
+        s._separadores()
         for n in s.sobran:
             if s.c.measure(Gtk.Orientation.HORIZONTAL, -1)[1] <= w: break
             s.p[n].set_visible(False)
+            s._separadores()          # también ocupan lugar: sin esto, lo que cabe cambia de una vez a otra
+        return False
+    def _separadores(s):
+        """Deja visibles solo los separadores que separan algo."""
         h, hay, ult = s.c.get_first_child(), False, None            # sin separadores dobles ni sueltos
         while h:
             if isinstance(h, Gtk.Separator): h.set_visible(hay); ult, hay = (h if hay else ult), False
             elif h.get_visible() and not isinstance(h, Gtk.Box): hay = True
             h = h.get_next_sibling()
+    def abrir(s, b):
+        """Abre el menú de un botón. Si no cabía en la barra, lo muestra mientras el menú esté abierto."""
+        if s.temporal and s.temporal is not b: s._recoger()
+        if not b.get_visible():
+            s.temporal = b
+            b.set_visible(True)
+        intentos = 0
+
+        def listo():
+            nonlocal intentos
+            intentos += 1
+            ok, r = b.compute_bounds(s.c)
+            if not b.get_mapped() or not ok or r.get_width() < 1:
+                if intentos < 30 and s.get_mapped():
+                    return True
+                s._recoger()
+                return False
+            s.get_hadjustment().clamp_page(r.get_x(), r.get_x() + r.get_width())
+            b.popup()
+            return False
+        if b is s.temporal: GLib.timeout_add(16, listo)
+        else: listo()
+    def _recoger(s, b=None):
+        if s.temporal and b in (None, s.temporal):
+            s.temporal = None
+            s.get_hadjustment().set_value(0)
+            s._cabe()
         return False
     def contexto(s, fuera):
         """Esconde las piezas que no sirven para lo que está elegido."""
@@ -232,7 +290,7 @@ class Barra(Gtk.ScrolledWindow):
         def abre(*_):
             w = armar(q.popdown)
             q.set_child(w)
-        q.connect('show', abre); q.connect('closed', lambda *_: (s.pag.enfocar(), s.pag.sincronizar())); return b
+        q.connect('show', abre); q.connect('closed', lambda *_: (s.pag.enfocar(), s.pag.sincronizar(), GLib.idle_add(s._recoger, b))); return b
     def tinte(s, n, ayuda, armar, icono):
         """Menú de color: ícono con una raya del color actual debajo."""
         b = s.menu(n, ayuda, armar); b.raya = Raya(); b.set_child(caja(Gtk.Image(icon_name=icono), b.raya, vertical=True, esp=0, valign=Gtk.Align.CENTER)); b.set_always_show_arrow(False); return b

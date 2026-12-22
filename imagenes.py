@@ -1,5 +1,6 @@
 """Imágenes del documento: elegirlas, cambiar su tamaño con los tiradores, recortar, girar, borde y descripción."""
 import copy, io, os
+import elegir
 from comun import *
 from gi.repository import Gio
 from documento import NS, Obj, etree, parse_xml, qn
@@ -209,12 +210,10 @@ class ConImagenes:
         from PIL import Image
         try: e = {'JPEG': '.jpg', 'GIF': '.gif', 'BMP': '.bmp', 'TIFF': '.tif'}.get(Image.open(io.BytesIO(i[1].datos)).format, '.png')
         except Exception: e = '.png'
-        def listo(d, r):
-            try: f = d.save_finish(r).get_path()
-            except GLib.Error: return
+        def listo(f):
             try: guardar_atomico(f, lambda t: open(t, 'wb').write(i[1].datos)); s.avisar('Imagen guardada')
             except (OSError, TypeError): s.avisar('No se pudo guardar la imagen')
-        Gtk.FileDialog(title='Guardar imagen', initial_name='imagen' + e).save(s.v.get_root(), None, listo)
+        elegir.guardar(s.v.get_root(), 'Guardar imagen', 'imagen' + e, listo)
 
 
 class Marco(Gtk.Widget):

@@ -6,6 +6,16 @@ MAC = sys.platform == 'darwin'
 MANDO = Gdk.ModifierType.META_MASK if MAC else Gdk.ModifierType.CONTROL_MASK      # ⌘ o Ctrl
 
 
+def propios(mac=MAC):
+    """(Configuración, subíndice). En Mac ⌘, abre siempre las preferencias y el subíndice usa ⌃⌘−, como Pages;
+    en Linux Ctrl+coma es el subíndice y Configuración usa Alt+F12, como LibreOffice."""
+    return ('<Ctrl>comma', '<Control><Meta>minus') if mac else ('<Alt>F12', '<Ctrl>comma')
+
+
+CONFIGURACION, SUBINDICE = propios()
+TEXTO_CONFIGURACION, TEXTO_SUBINDICE = ('⌘,', '⌃⌘−') if MAC else ('Alt+F12', 'Ctrl+,')
+
+
 def atajo(t, mac=MAC):
     """'Guardar (Ctrl+S)' -> 'Guardar (⌘S)' en Mac."""
     if not mac or not t: return t
@@ -83,3 +93,17 @@ def abrir_vista_previa(f):
     """En Mac se imprime desde Vista Previa. Devuelve si se pudo abrir."""
     try: return subprocess.run(['open', '-a', 'Preview', f], capture_output=True, timeout=20).returncode == 0
     except (OSError, subprocess.TimeoutExpired): return False
+
+
+def instalar_diccionario(idioma, mac=MAC, datos=None):
+    """Qué hacer para tener el diccionario de ortografía de un idioma ('es', 'en'…) en este sistema."""
+    if mac: return 'brew reinstall aspell enchant'      # el aspell de Homebrew trae los diccionarios
+    if datos is None:
+        try: datos = open('/etc/os-release', encoding='utf-8').read()
+        except OSError: datos = ''
+    s = ' '.join(re.findall(r'^ID(?:_LIKE)?="?([^"\n]*)', datos, re.M)).lower()
+    if 'debian' in s or 'ubuntu' in s: return 'sudo apt install hunspell-' + {'en': 'en-us', 'pt': 'pt-br', 'de': 'de-de'}.get(idioma, idioma)
+    if 'fedora' in s or 'rhel' in s: return 'sudo dnf install hunspell-' + idioma
+    if 'suse' in s: return 'sudo zypper install myspell-' + idioma
+    if 'arch' in s: return 'sudo pacman -S hunspell-' + {'es': 'es_any', 'en': 'en_us', 'de': 'de'}.get(idioma, idioma)
+    return 'instala el paquete hunspell-' + idioma

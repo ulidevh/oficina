@@ -2,13 +2,17 @@
 import copy, csv, datetime as dt, io, re, warnings, zipfile
 import openpyxl
 from openpyxl.cell.cell import ERROR_CODES, ILLEGAL_CHARACTERS_RE, MergedCell
+from openpyxl.cell.rich_text import CellRichText, TextBlock
 from openpyxl.formula.translate import Translator
 from openpyxl.styles.colors import COLOR_INDEX
 from openpyxl.utils import get_column_letter as letra, column_index_from_string as num_col
 from openpyxl.worksheet import _writer
 from openpyxl.worksheet.filters import AutoFilter, FilterColumn, Filters
 from lxml import etree
+import estructura as E
 import formulas as F
+import reglas
+from estructura import NoSePuede
 
 MAXF, MAXC = F.MAXF, F.MAXC
 _escribe_celda = _writer.write_cell
@@ -31,17 +35,17 @@ def _celda_con_valor(xf, ws, cell, styled=False):
 _writer.write_cell = _celda_con_valor
 
 
-class NoSePuede(Exception): pass
-
-
 class Libro:
     def __init__(s, ruta=None):
-        s.riesgos = []; s.viejos = {}; s.editado = False
-        if ruta:
+        s.riesgos = []; s.viejos = {}; s.editado = False; s._vistas = {}; s.rev = 0
+        if isinstance(ruta, openpyxl.Workbook): s.w, s.viejos, ruta = ruta, getattr(ruta, 'viejos', {}), None          # ya leído (CSV, .ods, .xls)
+        elif ruta:
             with warnings.catch_warnings():
                 warnings.simplefilter('ignore')
                 s.w = openpyxl.load_workbook(ruta, rich_text=True, keep_vba=ruta.lower().endswith('.xlsm'))
             s.riesgos = revisar(ruta)
+            for i in (i for h in s.w.worksheets for i in h._images):          # openpyxl cierra la imagen al leerla: verla o guardar dos veces fallaba
+                if i.format in ('gif', 'jpeg', 'png') and hasattr(i.ref, 'getvalue'): i._data = i.ref.getvalue
         else:
             s.w = openpyxl.Workbook(); s.w.active.title = 'Hoja 1'; b = openpyxl.styles.Font(name='Arial', sz=11, family=2); s.w._fonts = type(s.w._fonts)([b]); s.w._named_styles['Normal'].font = b
         if not s.w.worksheets: raise ValueError('El libro no tiene hojas de celdas')
@@ -167,17 +171,61 @@ class Libro:
     def cambio(s, h, celdas, f):
         """Ejecuta f() y anota cómo estaban y quedaron `celdas` [(fila, col)]."""
         a = {k: s.estado(h, *k) for k in celdas}
-        try: f()
+        titulos = None
+        try:
+            f()
+            if h.tables: titulos = s._titulos_de_tabla(h, a)
         except BaseException:
             for k, e in a.items(): s.restaurar(h, k, e)
             s.recalcular(); raise
         z = {k: s.estado(h, *k) for k in celdas}
-        s.anotar(lambda: [s.restaurar(h, k, e) for k, e in a.items()], lambda: [s.restaurar(h, k, e) for k, e in z.items()], h, next(iter(a), None))
+        def ir(estados, i):
+            for k, e in estados.items(): s.restaurar(h, k, e)
+            for o, at, *v in titulos or ():
+                o = o[0]._cells.get(o[1]) if isinstance(o, tuple) else o          # las celdas se buscan: pudieron volver a crearse
+                if o is not None: setattr(o, at, v[i])
+        s.anotar(lambda: ir(a, 0), lambda: ir(z, 1), h, next(iter(a), None))
+
+    def _titulos_de_tabla(s, h, celdas):
+        """Si se escribió en el encabezado de una tabla, su columna y las fórmulas que la nombran cambian con él.
+
+        Devuelve [(objeto, atributo, antes, después)] ya aplicado; Excel da por dañado un archivo donde no coinciden."""
+        r, tablas = [], {}
+        for c, t, k in E.encabezados_cambiados(h, celdas):
+            x = h._cells.get(k)
+            v = s.texto(h, *k) if x is not None and x.value is not None else ''
+            if x is not None and x.data_type == 's' and v == c.name: continue
+            if not v: raise NoSePuede('%s es el encabezado de una tabla y no puede quedar vacío' % (letra(k[1]) + str(k[0])))
+            if x.data_type != 's': x.value, x.data_type = v, 's'
+            if v != c.name: tablas.setdefault(id(t), (t, {}))[1][c.name] = v; r.append((c, 'name', c.name, v))
+        for t, cambios in tablas.values():
+            finales = [cambios.get(c.name, c.name).lower() for c in t.tableColumns]
+            repetido = next((v for v in cambios.values() if finales.count(v.lower()) > 1), None)
+            if repetido: raise NoSePuede('La tabla ya tiene una columna «%s»; usa otro encabezado' % repetido)
+        for t, cambios in tablas.values():
+            nombre = t.displayName or t.name
+            for w in s.w.worksheets:
+                for k, x in w._cells.items():
+                    if x.data_type == 'f' and isinstance(x._value, str) and '[' in x._value: r.append(((w, k), '_value', x._value, F.cambiar_tabla(x._value, nombre, (), cambios)))
+                for q in w.tables.values():
+                    for c in q.tableColumns:
+                        for y in (c.calculatedColumnFormula, c.totalsRowFormula):
+                            if y is not None and y.attr_text: r.append((y, 'attr_text', y.attr_text, F.cambiar_tabla(y.attr_text, nombre, (), cambios, q is t)))
+        r = [q for q in r if q[2] != q[3]]
+        for o, at, _, v in r: setattr(o[0]._cells[o[1]] if isinstance(o, tuple) else o, at, v)
+        return r
 
     def anotar(s, atras, adelante, h=None, foco=None):
         s.hechos.append((atras, adelante, h, foco)); s.deshechos.clear(); s.recalcular()
 
-    def recalcular(s): s.editado = True; s.m.limpiar()
+    def recalcular(s): s.editado = True; s.rev += 1; s.m.limpiar(); s._vistas.clear()
+
+    def formato_de(s, h, f, c):
+        """Lo que cambia el formato condicional en la celda ({'fondo', 'color', 'b'...}) o None."""
+        if not len(h.conditional_formatting): return None
+        v = s._vistas.get(h)
+        if v is None: v = s._vistas[h] = reglas.Vista(s, h)
+        return v.en(f, c)
 
     def deshacer(s, rehacer=False):
         de, a = (s.deshechos, s.hechos) if rehacer else (s.hechos, s.deshechos)
@@ -185,44 +233,10 @@ class Libro:
         op = de.pop(); op[1 if rehacer else 0](); a.append(op); s.recalcular(); return op
 
     # ----- filas y columnas -----
-    def _permitido(s, h):
-        if h.tables or len(h.conditional_formatting) or h.data_validations.dataValidation or h.auto_filter.filterColumn or h._charts or h._images \
-           or s.w.defined_names or h.defined_names or h.print_area or h.print_title_rows or h.print_title_cols:
-            raise NoSePuede('Esta hoja tiene tablas, reglas, filtros activos, gráficas o nombres que se desacomodarían. Haz este cambio en Excel o LibreOffice.')
-        if any(x.data_type == 'f' and not isinstance(x.value, str) for w in s.w.worksheets for x in w._cells.values()):
-            raise NoSePuede('El libro tiene fórmulas de matriz; haz este cambio en Excel o LibreOffice.')
-
     def mover(s, h, eje, en, n):
-        """Inserta (n>0) o borra (n<0) filas 'f' o columnas 'c', ajustando fórmulas, anchos y celdas unidas."""
-        s._permitido(h)
-        i = 0 if eje == 'f' else 1
-        lim = MAXF if eje == 'f' else MAXC
-        dims = h.row_dimensions if eje == 'f' else h.column_dimensions
-        dv = {(k if eje == 'f' else num_col(k)): d for k, d in dims.items()}
-        if n > 0 and (en + n - 1 > lim or any(k[i] >= en and k[i] > lim - n for k in h._cells)
-                      or any(k >= en and k > lim - n for k in dv)):
-            raise NoSePuede('La inserción rebasa el límite de la hoja')
-        forms = {(w, k): x._value for w in s.w.worksheets for k, x in w._cells.items() if x.data_type == 'f'}
-        uniones = [str(r) for r in h.merged_cells.ranges]; filtro = h.auto_filter.ref
-        dentro = lambda v: n < 0 and en <= v < en - n
-        perdidas = {k: s.estado(h, *k) for k in list(h._cells) if dentro(k[i])}; dperd = {k: d for k, d in dv.items() if dentro(k)}
-        s._mover(h, eje, en, n, uniones, dv)
-        def atras():
-            dv2 = {(k if eje == 'f' else num_col(k)): d for k, d in dims.items()}
-            s._mover(h, eje, en, -n, [], dv2)
-            for k, e in perdidas.items(): s.restaurar(h, k, e)
-            for k, d in dperd.items(): s._dim(h, eje, k, d)
-            for (w, k), v in forms.items():
-                if k in w._cells and not isinstance(w._cells[k], MergedCell): w._cells[k]._value = v; w._cells[k].data_type = 'f'
-            for r in [str(r) for r in h.merged_cells.ranges]: s._desunir(h, r)
-            for r in uniones: h.merge_cells(r)
-            h.auto_filter.ref = filtro
-        s.anotar(atras, lambda: s._mover(h, eje, en, n, uniones, {(k if eje == 'f' else num_col(k)): d for k, d in dims.items()}), h, (en, 1) if eje == 'f' else (1, en))
-
-    @staticmethod
-    def _dim(h, eje, k, d):
-        if eje == 'f': d.index = k; h.row_dimensions[k] = d
-        else: d.index = letra(k); d.min = d.max = k; h.column_dimensions[letra(k)] = d
+        """Inserta (n>0) o borra (n<0) filas 'f' o columnas 'c' y ajusta todo lo que apunta a ellas (ver estructura.py)."""
+        atras, adelante = E.mover(s, h, eje, en, n)
+        s.anotar(atras, adelante, h, (en, 1) if eje == 'f' else (1, en))
 
     @staticmethod
     def _desunir(h, r):
@@ -231,32 +245,6 @@ class Libro:
                 h.merged_cells.remove(m)
                 for f, c in list(m.cells)[0:]:
                     if isinstance(h._cells.get((f, c)), MergedCell): del h._cells[f, c]
-
-    def _mover(s, h, eje, en, n, uniones, dv):
-        i = 0 if eje == 'f' else 1; lim = MAXF if eje == 'f' else MAXC
-        for r in [str(r) for r in h.merged_cells.ranges]: s._desunir(h, r)
-        def pos(v): return v if v < en else v + n if n > 0 or v >= en - n else None
-        viejas = dict(h._cells); h._cells.clear()
-        for k, x in viejas.items():
-            p = pos(k[i])
-            if p is None or p > lim: continue
-            if i: x.column = p
-            else: x.row = p
-            if x._hyperlink is not None: x._hyperlink.ref = x.coordinate
-            h._cells[x.row, x.column] = x
-        dims = h.row_dimensions if eje == 'f' else h.column_dimensions; dims.clear()
-        for k, d in sorted(dv.items()):
-            p = pos(k)
-            if p and p <= lim: s._dim(h, eje, p, d)
-        for w in s.w.worksheets:
-            for x in w._cells.values():
-                if x.data_type == 'f' and isinstance(x._value, str): x._value = F.recorrer(x._value, w.title, h.title, eje, en, n)
-        if h.auto_filter.ref:
-            q = F.recorrer('=' + h.auto_filter.ref, h.title, h.title, eje, en, n)[1:]; h.auto_filter.ref = None if '#' in q else q
-        for r in uniones:
-            q = F.recorrer('=' + r, h.title, h.title, eje, en, n)[1:]
-            if '#' not in q and ':' in q and q.split(':')[0] != q.split(':')[1]: h.merge_cells(q)
-        s.viejos = {(k[0], *((pos(k[1]), k[2]) if eje == 'f' else (k[1], pos(k[2])))) if k[0] == h.title else k: v for k, v in s.viejos.items()}
 
     def ancho(s, h, eje, k, v):
         dims = h.row_dimensions if eje == 'f' else h.column_dimensions; q = k if eje == 'f' else letra(k); at = 'height' if eje == 'f' else 'width'
@@ -331,7 +319,8 @@ class Libro:
     @staticmethod
     def ocultas(h, a, d):
         """Filas escondidas por el filtro entre a y d."""
-        return {k for k, x in h.row_dimensions.items() if a <= k <= d and x.hidden} if h.auto_filter.filterColumn else set()
+        filtrada = h.auto_filter.filterColumn or any(t.autoFilter is not None and t.autoFilter.filterColumn for t in h.tables.values())
+        return {k for k, x in h.row_dimensions.items() if a <= k <= d and x.hidden} if filtrada else set()
 
     def lista(s, lst, f):
         """Cambia una lista (gráficas) con f() de modo que se pueda deshacer."""
@@ -340,6 +329,39 @@ class Libro:
             lst[:] = [g for g, _ in x]
             for g, a in x: g.anchor = a
         a = foto(); f(); z = foto(); s.anotar(lambda: poner(a), lambda: poner(z))
+
+    # ----- reemplazar -----
+    def reemplazar(s, h, celdas, patron, nuevo):
+        """Cambia lo que encuentra `patron` (re) en esas celdas, en un solo paso de deshacer.
+
+        Las fórmulas y los errores no se tocan, ni las celdas escondidas. Un texto sigue siendo texto aunque quede como
+        número o empiece con =; un número o fecha se vuelve a leer como si se tecleara. Devuelve (celdas cambiadas,
+        {'fórmula', 'escondida', 'formato': cuántas se dejaron igual})."""
+        filas = {k for k, d in h.row_dimensions.items() if d.hidden}
+        cols = {c for k, d in h.column_dimensions.items() if d.hidden for c in range(d.min or num_col(k), (d.max or num_col(k)) + 1)}
+        nuevos, dejadas = {}, {'fórmula': 0, 'escondida': 0, 'formato': 0}
+        pone = lambda m: nuevo
+        for k in celdas:
+            x = h._cells.get(k)
+            v = getattr(x, 'value', None)
+            if v is None: continue
+            if k[0] in filas or k[1] in cols: dejadas['escondida'] += 1; continue
+            if x.data_type in 'fe': dejadas['fórmula'] += 1; continue
+            t = str(v) if isinstance(v, (str, list)) else s.editable(h, *k)
+            z = patron.sub(pone, t)
+            if z == t: dejadas['formato'] += 1; continue              # solo coincide con el formato: $, comas, nombre del mes
+            if len(z) > 32767: raise NoSePuede('El texto de %s quedaría demasiado largo' % x.coordinate)
+            nuevos[k] = z
+
+        def aplicar():
+            for k, z in nuevos.items():
+                x = h._cells[k]
+                if not z: x.value = None
+                elif isinstance(x.value, CellRichText): x.value = _en_tramos(x.value, patron, nuevo)
+                elif isinstance(x.value, str) or z[0] == '=': x.value, x.data_type = ILLEGAL_CHARACTERS_RE.sub('', z), 's'
+                else: s.poner(h, *k, z)
+        if nuevos: s.cambio(h, nuevos, aplicar)
+        return len(nuevos), dejadas
 
     # ----- copiar, rellenar, ordenar -----
     def a_tsv(s, h, r):
@@ -477,6 +499,18 @@ class Libro:
         if s.w.calculation: s.w.calculation.fullCalcOnLoad = True
         try: s.w.save(ruta)
         finally: del s.w._calcular
+
+
+def _en_tramos(r, patron, nuevo):
+    """Reemplaza en un texto con formato por partes: lo nuevo toma el formato de donde empezaba lo hallado."""
+    tramos = [[t.text if isinstance(t, TextBlock) else t, t] for t in r]
+    inicio = [sum(len(t) for t, _ in tramos[:i]) for i in range(len(tramos))]
+    for m in reversed(list(patron.finditer(''.join(t for t, _ in tramos)))):
+        a, z = m.span()
+        for q, i in reversed(list(zip(tramos, inicio))):
+            p, u = max(a - i, 0), min(z - i, len(q[0]))
+            if p < u: q[0] = q[0][:p] + (nuevo if a >= i else '') + q[0][u:]
+    return CellRichText([TextBlock(o.font, t) if isinstance(o, TextBlock) else t for t, o in tramos if t])
 
 
 def _conocida(a):
