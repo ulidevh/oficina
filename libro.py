@@ -42,6 +42,8 @@ class Libro:
                 warnings.simplefilter('ignore')
                 s.w = openpyxl.load_workbook(ruta, rich_text=True, keep_vba=ruta.lower().endswith('.xlsm'))
             s.riesgos = revisar(ruta)
+            for i in (i for h in s.w.worksheets for i in h._images):          # openpyxl cierra la imagen al leerla: verla o guardar dos veces fallaba
+                if i.format in ('gif', 'jpeg', 'png') and hasattr(i.ref, 'getvalue'): i._data = i.ref.getvalue
         else:
             s.w = openpyxl.Workbook(); s.w.active.title = 'Hoja 1'; b = openpyxl.styles.Font(name='Arial', sz=11, family=2); s.w._fonts = type(s.w._fonts)([b]); s.w._named_styles['Normal'].font = b
         if not s.w.worksheets: raise ValueError('El libro no tiene hojas de celdas')
