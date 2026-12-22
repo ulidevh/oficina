@@ -681,8 +681,14 @@ class Plana:
         tx = {'center': rx + (rw - w) / 2 + e.sangria / 2, 'right': rx + rw - w - MARGEN - e.sangria}.get(al, rx + MARGEN + e.sangria)
         if l.get_width() > 0:                    # ya va acomodado dentro de su ancho
             tx = rx + MARGEN + (e.sangria if al != 'right' else 0)
-        elif w > rw - 2 * MARGEN and not u and not num and k == 1:
-            if e.h == 'centerContinuous' or al in ('left', 'center'):
+        elif e.h == 'centerContinuous' and not u:
+            q, ancho = c + 1, rw
+            while q <= s.nc and not s._llena(f, q) and (f, q) in s.llenas and s.estilo(s.llenas[f, q], f, q).h == 'centerContinuous':
+                ancho += s.C.tam(q)
+                q += 1
+            tx, cw = rx + (ancho - w) / 2, ancho
+        elif w > rw - 2 * MARGEN - e.sangria and not u and not num and k == 1:
+            if al in ('left', 'center'):
                 q = c + 1
                 while cx + cw < tx + w and q <= 16384 and not s._llena(f, q) and (f, q) not in s.unidas:
                     cw += s.C.tam(q)
@@ -692,12 +698,6 @@ class Plana:
                 while cx > tx and q >= 1 and not s._llena(f, q) and (f, q) not in s.unidas:
                     cx, cw = cx - s.C.tam(q), cw + s.C.tam(q)
                     q -= 1
-        elif e.h == 'centerContinuous' and not u:
-            q, ancho = c + 1, rw
-            while q <= s.nc and not s._llena(f, q) and (f, q) in s.llenas and s.estilo(s.llenas[f, q], f, q).h == 'centerContinuous':
-                ancho += s.C.tam(q)
-                q += 1
-            tx, cw = rx + (ancho - w) / 2, ancho
         ty = {'top': ry + 1, 'justify': ry + 1, 'distributed': ry + 1, 'center': ry + (rh - a) / 2}.get(e.v, ry + rh - a - .5)
         if a > rh:                      # no cabe a lo alto: se ve desde arriba, salvo que esté pegado abajo
             ty = ry + rh - a if e.v == 'bottom' and '\n' not in l.get_text() and l.get_line_count() == 1 else ry
@@ -953,9 +953,100 @@ class Impresion:
             s.lz.imagen(f, x, y, w, a)
 
     def _grafica(s, h, g, x, y, w, a):
+        if type(g).__name__ == 'ScatterChart' and len(getattr(g, '_charts', [g])) == 1 and s._dispersion(h, g, x, y, w, a):
+            return
         if id(g) not in s.nodos:
             s.nodos[id(g)] = s._nodo(h, g, w, a)
         s.lz.nodo(s.nodos[id(g)], x, y)
+
+    def _dispersion(s, h, g, x, y, w, a):
+        """Gráfica de puntos (x, y), con sus líneas si las lleva. Devuelve False si no tiene datos."""
+        lz, series = s.lz, []
+
+        def numeros(r):
+            f = getattr(r.numRef or r.strRef, 'f', None) if r is not None else None
+            l = [s.l.valor(*q)[0] for q in graficas._celdas(s.l, h, f)] if f else []
+            return [v if isinstance(v, (int, float)) and not isinstance(v, bool) else None for v in l]
+        for i, q in enumerate(g.series):
+            ys, xs = numeros(q.yVal), numeros(q.xVal)
+            if not any(v is not None for v in xs):
+                xs = list(range(1, len(ys) + 1))
+            t = q.tx
+            nombre = ' '.join(s.l.texto(*c) for c in graficas._celdas(s.l, h, t.strRef.f)) if t is not None and t.strRef is not None else t.v if t is not None and t.v else 'Serie %d' % (i + 1)
+            linea = q.graphicalProperties.line if q.graphicalProperties is not None else None
+            color = getattr(getattr(linea, 'solidFill', None), 'srgbClr', None)
+            simbolo = q.marker.symbol if q.marker is not None else None
+            series.append((nombre, [(u, v) for u, v in zip(xs, ys) if u is not None and v is not None], (color.val if color is not None else None) or graficas.CLARO[i % 8],
+                           not (linea is not None and linea.noFill) and g.scatterStyle != 'marker', simbolo != 'none'))
+        puntos = [q for z in series for q in z[1]]
+        if not puntos or w < 60 or a < 50:
+            return False
+
+        def letra(t, px, py, al=0, sz=9, b=False, c='595959', giro=0):
+            l = lz.composicion(t)
+            l.set_font_description(s.letras.fuente({'fuente': s.normal, 'sz': sz, 'b': b})[0])
+            q, r = (v / K for v in l.get_size())
+            if giro:
+                lz.guardar()
+                lz.mover(px, py, 1, giro)
+                lz.texto(l, -q / 2, 0, c)
+                lz.soltar()
+            else:
+                lz.texto(l, px - q * al, py, c)
+            return q, r
+
+        def rotulo(o):
+            try:
+                return ''.join(r.t for p in o.tx.rich.p for r in p.r or ())
+            except (AttributeError, TypeError):
+                return ''
+        lz.recortar(x, y, w, a)
+        lz.figura(x, y, w, a, 'rect', 'FFFFFF', 'D9D9D9', .5)
+        x0, y0, x1, y1 = x + 10, y + 8, x + w - 14, y + a - 10
+        if rotulo(g.title):
+            y0 += letra(rotulo(g.title), x + w / 2, y0, .5, 11, True, '191919')[1] + 6
+        if g.legend is not None and len(series) > 1:
+            px = x0
+            for n, _, c, _, _ in series:
+                lz.figura(px, y0 + 3, 6, 6, 'ellipse', c)
+                px += letra(n, px + 9, y0)[0] + 22
+            y0 += 16
+        if rotulo(g.x_axis.title):
+            y1 -= 13
+            letra(rotulo(g.x_axis.title), (x0 + x1) / 2, y1, .5)
+        if rotulo(g.y_axis.title):
+            letra(rotulo(g.y_axis.title), x0, (y0 + y1) / 2, giro=-90)
+            x0 += 14
+        marcas = []
+        for k, e, cuantas in ((0, g.x_axis, w / 60), (1, g.y_axis, a / 34)):
+            v = [q[k] for q in puntos]
+            lo, hi = min(v), max(v)
+            lo = 0 if 0 < lo < hi * .6 else lo
+            z = e.scaling
+            lo, hi = (lo if z is None or z.min is None else z.min), (hi if z is None or z.max is None else z.max)
+            marcas.append(graficas._marcas(lo, max(hi, lo), max(int(cuantas), 2)))
+        mx, my = marcas
+        tx, ty = ([graficas._corto(v, '', max(abs(m[0]), abs(m[-1]))) for v in m] for m in marcas)
+        l = lz.composicion(max(ty, key=len))
+        l.set_font_description(s.letras.fuente({'fuente': s.normal, 'sz': 9})[0])
+        x0, y1 = x0 + l.get_size()[0] / K + 6, y1 - 14
+        X = lambda v: x0 + (v - mx[0]) / (mx[-1] - mx[0]) * (x1 - x0)
+        Y = lambda v: y1 - (v - my[0]) / (my[-1] - my[0]) * (y1 - y0)
+        for v, t in zip(my, ty):
+            lz.raya(x0, Y(v), x1, Y(v), .5, 'D9D9D9')
+            letra(t, x0 - 5, Y(v) - 6, 1)
+        for v, t in zip(mx, tx):
+            lz.raya(X(v), y0, X(v), y1, .5, 'E8E8E8')
+            letra(t, X(v), y1 + 3, .5)
+        lz.recortar(x0 - 4, y0 - 4, x1 - x0 + 8, y1 - y0 + 8)
+        for _, ps, c, une, marca in series:
+            for p, q in zip(ps, ps[1:]) if une else ():
+                lz.raya(X(p[0]), Y(p[1]), X(q[0]), Y(q[1]), 1.5, c)
+            for p, q in ps if marca or not une else ():
+                lz.figura(X(p) - 2.5, Y(q) - 2.5, 5, 5, 'ellipse', c)
+        lz.soltar()
+        lz.soltar()
+        return True
 
     def _nodo(s, h, g, w, a):
         """El dibujo de una gráfica. Las sencillas, como en pantalla; las demás, con el dibujante de las presentaciones."""

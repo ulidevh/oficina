@@ -625,7 +625,8 @@ class Ventana(Adw.ApplicationWindow):
         GLib.timeout_add(4, tanda)
 
     def _mal_pdf(s, e):
-        t = (e.strerror or str(e)) if isinstance(e, OSError) else 'Algo de este archivo no se pudo dibujar (%s).' % type(e).__name__
+        import pdf
+        t = (e.strerror or str(e)) if isinstance(e, OSError) else 'A este equipo le falta una parte de GTK: %s.' % e if isinstance(e, pdf.SinVectores) else 'Algo de este archivo no se pudo dibujar (%s).' % type(e).__name__
         s._preguntar('No se pudo crear el PDF', t, [], lambda r: None)
 
     def pdf(s):

@@ -178,6 +178,22 @@ class Casos(unittest.TestCase):
         p = hacer(s.l)[0]
         s.assertEqual(sum('combinada larga' in t for t in p), 1)
 
+    def test_dispersion_y_centrado_en_varias(s):
+        from openpyxl.chart import Reference, ScatterChart, Series
+        for x, y in ((1, 20), (2, 50), (3, 30)):
+            s.h.append([x, y])
+        g = ScatterChart()
+        g.title = 'Puntos'
+        g.series.append(Series(Reference(s.h, min_col=2, min_row=1, max_row=3), Reference(s.h, min_col=1, min_row=1, max_row=3), title='s'))
+        s.h.add_chart(g, 'D2')
+        s.h['A6'] = 'centrado en varias columnas'
+        for c in 'ABCD':
+            s.h[c + '6'].alignment = Alignment(horizontal='centerContinuous')
+        t = '\n'.join(hacer(s.l)[0])
+        for x in ('Puntos', 'centrado en varias columnas'):
+            s.assertIn(x, t)
+        s.assertNotIn('Excel', t)
+
     def test_numeracion_y_codigos(s):
         s.llenar(3, 1)
         s.h.page_setup.useFirstPageNumber, s.h.page_setup.firstPageNumber = True, 7
