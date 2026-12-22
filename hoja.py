@@ -550,8 +550,14 @@ class Hoja(Pagina):
         pie = caja(Gtk.ScrolledWindow(child=s.hojas, vscrollbar_policy=Gtk.PolicyType.NEVER, hscrollbar_policy=Gtk.PolicyType.EXTERNAL, propagate_natural_width=True), s.info); pie.add_css_class('pie'); cuerpo.append(pie)
         g = Gio.SimpleActionGroup()
         for n, f in {'cortar': s.cortar, 'copiar': s.copiar, 'pegar': s.pegar, 'mascol': lambda: s.filas('c', 1), 'quitacol': lambda: s.filas('c', -1), 'masfila': lambda: s.filas('f', 1), 'quitafila': lambda: s.filas('f', -1),
-                     'az': lambda: s.ordenar(False), 'za': lambda: s.ordenar(True), 'unir': s.unir, 'fijar': s.fijar}.items():
-            a = Gio.SimpleAction.new(n, None); a.connect('activate', lambda *_, f=f: f()); g.add_action(a)
+                     'az': lambda: s.ordenar(False), 'za': lambda: s.ordenar(True), 'unir': s.unir, 'fijar': s.fijar,
+                     'masfila-abajo': lambda: s.filas('f', 1, despues=True), 'mascol-der': lambda: s.filas('c', 1, despues=True), 'hoja-nueva': s.hoja_nueva, 'filtro': s.filtro, 'ajustar': s.envolver,
+                     'suma': lambda: s.funcion('SUMA'), 'funcion': s.buscar_funcion, 'moneda': lambda: s.formato_num('"$"#,##0.00'), 'porcentaje': lambda: s.formato_num('0%'), 'menosd': lambda: s.decimales(-1), 'masd': lambda: s.decimales(1),
+                     'bordes': lambda: s.borde('todos'), 'sinbordes': lambda: s.borde(None), 'valores': s.convertir_en_valores, 'grafica': lambda: s.insertar_grafica('barras'),
+                     'comentar': lambda: GLib.timeout_add(150, lambda: s.comentar() and False), 'enlace': lambda: s.pedir_enlace(), 'limpiar': s.limpiar_formato}.items():
+            a = Gio.SimpleAction.new(n, None); a.connect('activate', lambda *_, f=f: (f(), s.sincronizar())); g.add_action(a)
+        for n, f in {'alinear': s.alinear, 'menu': s.abrir_menu}.items():
+            a = Gio.SimpleAction.new(n, GLib.VariantType('s')); a.connect('activate', lambda _, v, f=f: (f(v.get_string()), s.sincronizar())); g.add_action(a)
         s.insert_action_group('hoja', g); s._pestanas(); s.con_barra(cuerpo, tarjeta=s._tarjeta); s.seleccion()
 
     def _tarjeta(s, b): return caja(b, s.renglon, s.ayuda_funcion, vertical=True, esp=0)

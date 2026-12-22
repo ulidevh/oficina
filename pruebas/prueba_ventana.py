@@ -289,13 +289,49 @@ def autoguardado(v):
     yield
 
 
+def atajos(v):
+    """Atajos de hoja y diapositivas: cada tecla llega a su acción, no choca con las de la ventana y la acción hace lo que dice."""
+    app, errores = v.get_application(), []
+    gancho = sys.excepthook; sys.excepthook = lambda *e: (errores.append(e), traceback.print_exception(*e))
+    for g, l in (('hoja', ATAJOS_HOJA), ('dia', ATAJOS_DIA)):
+        for a, k in l.items():
+            for x in (k if isinstance(k, list) else [k]):
+                hay = app.get_actions_for_accel(sistema.tecla(x)); assert Gio.Action.print_detailed_name(*Gio.Action.parse_detailed_name(g + '.' + a)[-2:]) in hay, (x, hay)
+                assert not [h for h in hay if h.split('.')[0] in ('win', 'app')], (x, hay)
+    v.set_default_size(1500, 760); v.nuevo('xlsx'); yield; yield; p = v.pag; c = lambda f, k: p.h.cell(row=f, column=k).value
+    p.escribir((1, 1), '5'); p.r.ir(1, 1); p.activate_action('hoja.masfila', None); assert c(2, 1) == 5, c(2, 1)
+    p.r.ir(2, 1); p.activate_action('hoja.mascol', None); assert c(2, 2) == 5
+    p.r.ir(2, 2); v.activate_action('hoja.porcentaje', None); assert p.h.cell(row=2, column=2).number_format == '0%', 'la ventana no ve hoja.*: los atajos no llegarían'
+    p.activate_action('hoja.bordes', None); assert p.h.cell(row=2, column=2).border.left.style
+    p.activate_action('hoja.alinear', GLib.Variant('s', 'center')); assert p.h.cell(row=2, column=2).alignment.horizontal == 'center'
+    p.r.ir(1, 1); p.activate_action('hoja.quitafila', None); assert c(1, 2) == 5
+    n = len(p.l.w.worksheets); p.activate_action('hoja.hoja-nueva', None); yield; assert len(p.l.w.worksheets) == n + 1
+    for a in ('masfila-abajo', 'mascol-der', 'quitacol', 'az', 'za', 'unir', 'unir', 'fijar', 'fijar', 'filtro', 'filtro', 'ajustar', 'moneda', 'menosd', 'masd', 'sinbordes', 'valores', 'grafica', 'limpiar'):
+        p.activate_action('hoja.' + a, None)
+    yield
+    for m in ('fondo', 'color', 'num', 'borde'):
+        p.activate_action('hoja.menu', GLib.Variant('s', m)); yield; q = p.barra_f.p[m].get_popover(); assert q.get_visible(), m; q.popdown(); yield
+    v.nuevo('pptx'); yield; yield; p = v.pag; n = len(p.p.slides)
+    v.activate_action('dia.agregar', None); yield; assert len(p.p.slides) == n + 1 and p.i == n, 'la ventana no ve dia.*'
+    p.activate_action('dia.duplicar', None); yield; assert len(p.p.slides) == n + 2
+    i = p.i; p.activate_action('dia.subir', None); yield; assert p.i == i - 1; p.activate_action('dia.bajar', None); yield; assert p.i == i
+    p.activate_action('dia.quitar', None); yield; assert len(p.p.slides) == n + 1
+    k = len(p.dia.shapes); p.activate_action('dia.tabla', None); yield; assert len(p.dia.shapes) == k + 1
+    p.activate_action('dia.texto', None); yield; p.lz.usar(None)
+    p.lz.sel = p.dia.shapes[0].shape_id; p.activate_action('dia.alinear', GLib.Variant('s', 'ctr')); yield
+    for m in ('fondo', 'diseno', 'tema', 'trans', 'forma'):
+        p.activate_action('dia.menu', GLib.Variant('s', m)); yield; q = p.barra_f.p[m].get_popover(); assert q.get_visible(), m; q.popdown(); yield
+    sys.excepthook = gancho; assert not errores, errores
+    for t in v.paginas(): t.get_child().modificado = False
+
+
 def P_ancla(*a):
     import graficas; return graficas.ancla(*a)
 
 
 def pasos(v):
     yield; captura(v, '0-inicio')
-    partes = [teclear, como_docs, texto, word, hoja, herramientas] + [diapositivas, laminas, objetos, autoguardado]
+    partes = [teclear, como_docs, texto, word, hoja, herramientas] + [diapositivas, laminas, objetos, atajos, autoguardado]
     for f in partes: yield from f(v)
     Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK); yield
     for i, t in enumerate(v.paginas()): v.tabs.set_selected_page(t); yield; yield; captura(v, '9-oscuro-%d' % i)

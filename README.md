@@ -161,13 +161,27 @@ En Mac, usa `⌘` en lugar de `Ctrl`.
 | `F10` | Mostrar u ocultar la barra |
 | `Ctrl+H` · `Ctrl+K` | Documento: buscar y reemplazar · enlace |
 | `Ctrl+Shift+L` · `E` · `R` · `J` | Documento: izquierda · centro · derecha · justificado |
-| `Ctrl+Shift+7` · `8` · `9` | Documento: lista numerada · con puntos · de tareas |
-| `Ctrl+.` · `Ctrl+,` · `Alt+Shift+5` | Documento: superíndice · subíndice · tachado |
+| `Ctrl+Shift+7` · `8` · `9` (o `Ctrl+Shift+F7` · `F8` · `F9`) | Documento: lista numerada · con puntos · de tareas |
+| `Ctrl+.` · `Ctrl+,` · `Alt+Shift+5` (o `Ctrl+Shift+X`) | Documento: superíndice · subíndice · tachado |
 | `Ctrl+Shift+V` · `Ctrl+\` | Documento: pegar sin formato · quitar formato |
-| `Ctrl+Intro` · `Ctrl+Alt+M` · `Ctrl+Alt+F` | Documento: salto de página · comentario · nota al pie |
+| `Ctrl+Intro` · `Ctrl+Alt+M` · `Ctrl+Alt+F` (o con `Shift`) | Documento: salto de página · comentario · nota al pie |
 | `Alt+Shift+↑` · `↓` · `Ctrl+Shift+C` | Documento: mover el párrafo · contar palabras |
-| `Ctrl+Alt+0` a `3` | Documento: texto normal o título 1 a 3 |
+| `Ctrl+Alt+0` a `3` (o `Ctrl+Shift+F1` a `F4`) | Documento: texto normal o título 1 a 3 |
 | `F2` · `Ctrl+D` | Hoja: editar celda · rellenar hacia abajo |
+| `Ctrl+Alt+Shift+↑` · `↓` · `←` · `→` | Hoja: insertar fila arriba · abajo · columna a la izquierda · a la derecha |
+| `Ctrl+Alt+Retroceso` · `Ctrl+Alt+Supr` · `Shift+F11` | Hoja: quitar fila · quitar columna · hoja nueva |
+| `Ctrl+Shift+4` · `5` · `Ctrl+Alt+,` · `.` · `Ctrl+Alt+N` | Hoja: moneda · porcentaje · menos · más decimales · más formatos de número |
+| `Ctrl+Shift+L` · `E` · `R` · `Ctrl+Alt+W` | Hoja: izquierda · centro · derecha · ajustar texto |
+| `Ctrl+Shift+7` · `Ctrl+Shift+-` · `Ctrl+Alt+Shift+B` | Hoja: todos los bordes · sin bordes · menú de bordes |
+| `Ctrl+Alt+C` · `Ctrl+Alt+B` · `Ctrl+\` | Hoja: color del texto · color de relleno · quitar formato |
+| `Alt+=` · `Shift+F3` · `Ctrl+Alt+Shift+V` | Hoja: suma · buscar función · convertir fórmulas en valores |
+| `Ctrl+Alt+Shift+A` · `Z` · `Ctrl+Shift+F` · `Ctrl+Alt+I` · `Ctrl+Alt+U` | Hoja: ordenar A → Z · Z → A · filtros · fijar filas y columnas · unir celdas |
+| `Ctrl+Alt+G` · `Ctrl+Alt+Shift+M` · `Ctrl+K` | Hoja: gráfica · comentario · enlace |
+| `Ctrl+M` · `Ctrl+D` · `Ctrl+Alt+Retroceso` | Diapositivas: nueva · duplicar · quitar |
+| `Alt+Shift+↑` · `↓` | Diapositivas: subir · bajar la diapositiva |
+| `Ctrl+Alt+X` · `Ctrl+Alt+S` · `Ctrl+Alt+T` · `Ctrl+Alt+I` · `Ctrl+Alt+Shift+M` | Diapositivas: cuadro de texto · formas · tabla · imagen · comentario |
+| `Ctrl+Shift+L` · `E` · `R` · `Ctrl+Alt+O` | Diapositivas: alinear el texto · alinear y agrupar figuras |
+| `Ctrl+Alt+B` · `D` · `E` · `R` | Diapositivas: fondo · diseño · tema · transición |
 | `F5` | Presentar |
 | `Mayús` al dibujar | Presentación: cuadrado, círculo o línea recta |
 

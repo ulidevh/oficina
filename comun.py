@@ -10,8 +10,19 @@ COLORES = [('Automático', None), ('Gris', '5E5C64'), ('Rojo', 'C01C28'), ('Nara
 FONDOS = [('Sin color', None), ('Gris', 'DEDDDA'), ('Rojo', 'F9D4D6'), ('Amarillo', 'F9F06B'), ('Verde', 'C6F0D3'), ('Azul', 'CFE3FB'), ('Morado', 'E6D5EE')]
 
 # Atajos de las acciones del documento (doc.*)
-ATAJOS_DOC = {'enlace': '<Ctrl>k', 'reemplazar': '<Ctrl>h', 'pegar-simple': '<Ctrl><Shift>v', 'limpiar': '<Ctrl>backslash', 'salto': '<Ctrl>Return', 'comentar': '<Ctrl><Alt>m', 'nota-pie': '<Ctrl><Alt>f', 'contar': '<Ctrl><Shift>c', 'tachado': '<Alt><Shift>5', 'super': '<Ctrl>period', 'sub': '<Ctrl>comma',
-          "alinear('left')": '<Ctrl><Shift>l', "alinear('center')": '<Ctrl><Shift>e', "alinear('right')": '<Ctrl><Shift>r', "alinear('both')": '<Ctrl><Shift>j', "lista('decimal')": ['<Ctrl><Shift>7', '<Ctrl><Shift>slash'], "lista('bullet')": ['<Ctrl><Shift>8', '<Ctrl><Shift>parenleft'], "lista('casilla')": ['<Ctrl><Shift>9', '<Ctrl><Shift>parenright'], 'subir': '<Alt><Shift>Up', 'bajar': '<Alt><Shift>Down'}
+ATAJOS_DOC = {'enlace': '<Ctrl>k', 'reemplazar': '<Ctrl>h', 'pegar-simple': '<Ctrl><Shift>v', 'limpiar': '<Ctrl>backslash', 'salto': '<Ctrl>Return', 'comentar': ['<Ctrl><Alt>m', '<Ctrl><Alt><Shift>m'], 'nota-pie': ['<Ctrl><Alt>f', '<Ctrl><Alt><Shift>f'], 'contar': '<Ctrl><Shift>c', 'tachado': ['<Alt><Shift>5', '<Ctrl><Shift>x'], 'super': '<Ctrl>period', 'sub': '<Ctrl>comma',
+          "alinear('left')": '<Ctrl><Shift>l', "alinear('center')": '<Ctrl><Shift>e', "alinear('right')": '<Ctrl><Shift>r', "alinear('both')": '<Ctrl><Shift>j', "lista('decimal')": ['<Ctrl><Shift>F7', '<Ctrl><Shift>7', '<Ctrl><Shift>ampersand', '<Ctrl><Shift>slash'], "lista('bullet')": ['<Ctrl><Shift>F8', '<Ctrl><Shift>8', '<Ctrl><Shift>asterisk', '<Ctrl><Shift>parenleft'], "lista('casilla')": ['<Ctrl><Shift>F9', '<Ctrl><Shift>9', '<Ctrl><Shift>parenright'], 'subir': '<Alt><Shift>Up', 'bajar': '<Alt><Shift>Down'}
+
+# Cutefish usa Ctrl+Super (lo que la app recibe como Ctrl+Alt) para escritorios y ventanas: con flechas, A, F, M, V y 1-8 se usa Ctrl+Alt+Shift.
+# Atajos de la hoja de cálculo (hoja.*) y de las diapositivas (dia.*). menu('x') abre el menú x de la barra de formato.
+ATAJOS_HOJA = {'masfila': '<Ctrl><Alt><Shift>Up', 'masfila-abajo': '<Ctrl><Alt><Shift>Down', 'mascol': '<Ctrl><Alt><Shift>Left', 'mascol-der': '<Ctrl><Alt><Shift>Right', 'quitafila': '<Ctrl><Alt>BackSpace', 'quitacol': '<Ctrl><Alt>Delete',
+               'hoja-nueva': '<Shift>F11', 'az': '<Ctrl><Alt><Shift>a', 'za': '<Ctrl><Alt><Shift>z', 'unir': '<Ctrl><Alt>u', 'fijar': '<Ctrl><Alt>i', 'filtro': '<Ctrl><Shift>f', 'ajustar': '<Ctrl><Alt>w', 'suma': '<Alt>equal', 'funcion': '<Shift>F3',
+               'moneda': ['<Ctrl><Shift>4', '<Ctrl><Shift>dollar'], 'porcentaje': ['<Ctrl><Shift>5', '<Ctrl><Shift>percent'], 'menosd': '<Ctrl><Alt>comma', 'masd': '<Ctrl><Alt>period', 'bordes': ['<Ctrl><Shift>7', '<Ctrl><Shift>ampersand'], 'sinbordes': ['<Ctrl><Shift>minus', '<Ctrl><Shift>underscore'], 'valores': '<Ctrl><Alt><Shift>v',
+               "alinear('left')": '<Ctrl><Shift>l', "alinear('center')": '<Ctrl><Shift>e', "alinear('right')": '<Ctrl><Shift>r', 'grafica': '<Ctrl><Alt>g', 'comentar': '<Ctrl><Alt><Shift>m', 'enlace': '<Ctrl>k', 'limpiar': '<Ctrl>backslash',
+               "menu('fondo')": '<Ctrl><Alt>b', "menu('color')": '<Ctrl><Alt>c', "menu('num')": '<Ctrl><Alt>n', "menu('borde')": '<Ctrl><Alt><Shift>b'}
+ATAJOS_DIA = {'agregar': '<Ctrl>m', 'duplicar': '<Ctrl>d', 'subir': '<Alt><Shift>Up', 'bajar': '<Alt><Shift>Down', 'quitar': '<Ctrl><Alt>BackSpace', 'texto': '<Ctrl><Alt>x', 'tabla': '<Ctrl><Alt>t', 'imagen': '<Ctrl><Alt>i',
+              'comentar': '<Ctrl><Alt><Shift>m', "menu('forma')": '<Ctrl><Alt>s', "menu('fondo')": '<Ctrl><Alt>b', "menu('diseno')": '<Ctrl><Alt>d', "menu('tema')": '<Ctrl><Alt>e', "menu('trans')": '<Ctrl><Alt>r', "menu('organizar')": '<Ctrl><Alt>o',
+              "alinear('l')": '<Ctrl><Shift>l', "alinear('ctr')": '<Ctrl><Shift>e', "alinear('r')": '<Ctrl><Shift>r'}
 
 
 def guardar_atomico(ruta, escribir):
@@ -85,7 +96,10 @@ class Pagina(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.VERTICAL); s.escala = 1.0
         s.avisar = lambda t: None            # la ventana lo conecta a sus avisos
         s.pedir_imagen = s.pedir_enlace = lambda: None
-        s.barra_f = None; s._sinc = 0; s.add_css_class('color-' + s.ext[1:])
+        s.barra_f = None; s._sinc = 0; s.grupos = {}; s.add_css_class('color-' + s.ext[1:])
+    def insert_action_group(s, n, g):
+        """Guarda los grupos (doc, hoja, dia) para que la ventana los publique: los atajos de la app se buscan desde la ventana, no desde la pestaña."""
+        s.grupos[n] = g; Gtk.Widget.insert_action_group(s, n, g)
     def con_barra(s, contenido, encima=False, tarjeta=None):
         """Pone la barra flotante: encima del contenido o en su propio renglón."""
         s.barra_f = Barra(s); s.herramientas(s.barra_f)
@@ -94,6 +108,13 @@ class Pagina(Gtk.Box):
             o = Gtk.Overlay(child=contenido, vexpand=True); s.barra_f.set_valign(Gtk.Align.START); o.add_overlay(s.barra_f); s.append(o)
         else: s.append(s.barra_f); s.append(contenido)
         s.sincronizar()
+    def abrir_menu(s, n):
+        """Abre el menú n de la barra de formato, como si se pulsara (lo usan los atajos y la Touch Bar)."""
+        b = s.barra_f.p.get(n) if s.barra_f else None
+        if b is None: return
+        if n in s.barra_f.fuera: return s.avisar('«%s» no se usa con lo que está elegido' % b.get_tooltip_text())
+        if not b.get_mapped(): return s.avisar('Muestra la barra de formato (F10) para usar «%s»' % b.get_tooltip_text())
+        b.popup()
     def ver_barra(s, v):
         if s.barra_f: s.barra_f.set_visible(v)
     def sincronizar(s):

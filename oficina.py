@@ -187,6 +187,7 @@ class Ventana(Adw.ApplicationWindow):
         for e in COLOR: (s.add_css_class if p and p.ext == e else s.remove_css_class)('color-' + e[1:])
         for n in ('guardar', 'guardar-como', 'pdf', 'imprimir', 'buscar', 'acercar', 'alejar', 'deshacer', 'rehacer', 'formato'): s.lookup_action(n).set_enabled(bool(p))
         s.lookup_action('presentar').set_enabled(bool(p) and p.ext == '.pptx')
+        for n in ('doc', 'hoja', 'dia'): s.insert_action_group(n, p.grupos.get(n) if p else None)
         if p: GLib.idle_add(lambda: (p.enfocar() if p.get_root() else None) and False)
 
     def nuevo(s, e):
@@ -521,8 +522,9 @@ class App(Adw.Application):
         Gtk.Window.set_default_icon_name(ID)
         Gtk.IconTheme.get_for_display(pantalla).add_search_path(os.path.join(AQUI, 'iconos'))
         for a, k in {'abrir': '<Ctrl>o', 'guardar': '<Ctrl>s', 'guardar-como': '<Ctrl><Shift>s', 'nueva-pestana': '<Ctrl>t', 'ventana': '<Ctrl>n', 'cerrar': '<Ctrl>w', 'deshacer': '<Ctrl>z', 'rehacer': ['<Ctrl><Shift>z', '<Ctrl>y'], 'buscar': '<Ctrl>f', 'imprimir': '<Ctrl>p', 'formato': 'F10', 'presentar': 'F5', 'acercar': ['<Ctrl>plus', '<Ctrl>equal', '<Ctrl>KP_Add'],
-                     'alejar': ['<Ctrl>minus', '<Ctrl>KP_Subtract'], 'zoom0': '<Ctrl>0', 'f-b': '<Ctrl>b', 'f-i': '<Ctrl>i', 'f-u': '<Ctrl>u', 'f-mas': '<Ctrl>bracketright', 'f-menos': '<Ctrl>bracketleft', **{'f-estilo%d' % i: '<Ctrl><Alt>%d' % i for i in range(4)}}.items(): s.set_accels_for_action('win.' + a, [sistema.tecla(x) for x in (k if isinstance(k, list) else [k])])
-        for a, k in ATAJOS_DOC.items(): s.set_accels_for_action('doc.' + a, [sistema.tecla(x) for x in (k if isinstance(k, list) else [k])])
+                     'alejar': ['<Ctrl>minus', '<Ctrl>KP_Subtract'], 'zoom0': '<Ctrl>0', 'f-b': '<Ctrl>b', 'f-i': '<Ctrl>i', 'f-u': '<Ctrl>u', 'f-mas': '<Ctrl>bracketright', 'f-menos': '<Ctrl>bracketleft', **{'f-estilo%d' % i: ['<Ctrl><Alt>%d' % i, '<Ctrl><Shift>F%d' % (i + 1)] for i in range(4)}}.items(): s.set_accels_for_action('win.' + a, [sistema.tecla(x) for x in (k if isinstance(k, list) else [k])])
+        for g, l in (('doc', ATAJOS_DOC), ('hoja', ATAJOS_HOJA), ('dia', ATAJOS_DIA)):
+            for a, k in l.items(): s.set_accels_for_action(g + '.' + a, [sistema.tecla(x) for x in (k if isinstance(k, list) else [k])])
         s.set_accels_for_action('app.quit', [sistema.tecla('<Ctrl>q')])
         s.set_accels_for_action('win.configuracion', [sistema.tecla('<Ctrl>comma')])
         for n, f in (('quit', s.salir), ('about', lambda: isinstance(s.get_active_window(), Ventana) and s.get_active_window().acerca())): x = Gio.SimpleAction.new(n, None); x.connect('activate', lambda *_, f=f: f()); s.add_action(x)

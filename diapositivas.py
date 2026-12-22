@@ -703,6 +703,11 @@ class Diapositivas(Pagina):
         if not len(s.p.slides): s.p.slides.add_slide(s.p.slide_layouts[min(6, len(s.p.slide_layouts) - 1)])
         s.pin = Pintor(s.p, s); s.lista = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE); s.lista.add_css_class('diapositivas'); s.lista.connect('row-selected', s._elige); s.lz = Lienzo(s)
         m = Gio.Menu(); ac = Gio.SimpleActionGroup(); a = Gio.SimpleAction.new('nueva', GLib.VariantType('i')); a.connect('activate', lambda a, v: s.agregar(v.get_int32())); ac.add_action(a); s.insert_action_group('dia', ac)
+        for n, f in {'agregar': lambda: s.agregar(), 'duplicar': s.duplicar, 'subir': lambda: s.mover(-1), 'bajar': lambda: s.mover(1), 'quitar': s.quitar, 'texto': lambda: s.lz.usar('texto'), 'tabla': lambda: s.insertar_tabla(),
+                     'imagen': lambda: s.pedir_imagen(), 'comentar': lambda: GLib.timeout_add(150, lambda: s.comentar() and False)}.items():
+            a = Gio.SimpleAction.new(n, None); a.connect('activate', lambda *_, f=f: (f(), s.sincronizar())); ac.add_action(a)
+        for n, f in {'menu': s._menu, 'alinear': s.alinear}.items():
+            a = Gio.SimpleAction.new(n, GLib.VariantType('s')); a.connect('activate', lambda _, v, f=f: (f(v.get_string()), s.sincronizar())); ac.add_action(a)
         for i, l in enumerate(s.p.slide_layouts): m.append(l.name or 'Diseño %d' % (i + 1), 'dia.nueva(%d)' % i)
         pie = caja(boton('oficina-subir-symbolic', 'Subir diapositiva', lambda: s.mover(-1)), boton('oficina-bajar-symbolic', 'Bajar diapositiva', lambda: s.mover(1)), boton('oficina-duplicar-symbolic', 'Duplicar diapositiva', lambda: s.duplicar()), boton('oficina-quitar-symbolic', 'Quitar diapositiva', s.quitar), esp=0, halign=Gtk.Align.CENTER); pie.add_css_class('pie'); s.ampliar = None; s.brocha = None; s.rh, s.rv = ReglaLienzo(s), ReglaLienzo(s, True); s.rh.set_margin_start(20)
         s.sw = Gtk.ScrolledWindow(child=s.lista, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER, width_request=190); c = caja(caja(s.sw, pie, vertical=True, esp=0), caja(s.rh, caja(s.rv, s.lz, esp=0, vexpand=True), vertical=True, esp=0, hexpand=True), esp=0, vexpand=True); c.add_css_class('escritorio'); s.rehacer_lista(); s.con_barra(c, tarjeta=lambda b: b)
@@ -1017,6 +1022,11 @@ class Diapositivas(Pagina):
         ims[0].save(ruta, 'PDF', resolution=200, save_all=True, append_images=ims[1:])
 
     SIN, TEX, FIG, OBJ = ('fondo', 'diseno', 'tema', 'trans'), ('letra', 'menos', 'tam', 'mast', 'b', 'i', 'u', 'color', 'alinear', 'interlinea'), ('relleno', 'borde'), ('girar', 'organizar', 'celdas')
+
+    def _menu(s, n):
+        """Abre un menú de la barra con el teclado. Fondo, diseño, tema y transición son de la diapositiva: si hay algo elegido, lo suelta para que se vean."""
+        if n in s.SIN and s.lz.sel is not None: s.lz.terminar(); s.lz.sel = None; s.lz.queue_draw(); s.sincronizar(); GLib.timeout_add(120, lambda: s.abrir_menu(n) and False)
+        else: s.abrir_menu(n)
 
     def _nueva_tabla(s, c):
         f, k = (Gtk.SpinButton.new_with_range(1, n, 1) for n in (30, 12)); f.set_value(3); k.set_value(3); g = Gtk.Grid(row_spacing=6, column_spacing=12); ok = Gtk.Button(label='Insertar'); ok.add_css_class('suggested-action'); ok.connect('clicked', lambda _: (c(), s.insertar_tabla(f.get_value_as_int(), k.get_value_as_int())))
