@@ -67,7 +67,6 @@ Diferencias con Linux:
 
 - Los atajos usan `⌘` en lugar de `Ctrl`.
 - Imprimir abre el documento en Vista Previa; desde ahí, `⌘P`.
-- Para exportar documentos y hojas a PDF hace falta [LibreOffice](https://www.libreoffice.org) en Aplicaciones.
 - Para ver Calibri, Cambria y otras letras comunes de Office con sus medidas, instala equivalentes libres: `brew install --cask font-carlito font-caladea font-open-sans font-lato`.
 
 ### Opcional en Linux
@@ -77,9 +76,9 @@ Diferencias con Linux:
 | `hunspell-es` | Revisar la ortografía en español (sin él no se subraya nada; la autocorrección sí funciona) |
 | `fonts-liberation` | Ver Arial, Times New Roman y Courier New con sus medidas correctas |
 | `fonts-crosextra-carlito`, `fonts-crosextra-caladea` | Ver Calibri y Cambria con sus medidas correctas |
-| `libreoffice-writer`, `libreoffice-calc` | Exportar a PDF e imprimir documentos y hojas; abrir `.doc`, `.odt`, `.rtf`, `.xls` y `.ods` |
+| `libreoffice-writer` | Exportar documentos a ODT, RTF, TXT, HTML y EPUB; abrir `.doc`, `.odt` y `.rtf` |
 
-Las presentaciones se exportan a PDF sin LibreOffice.
+PDF, impresión, CSV, `.ods` y `.xls` no necesitan ningún otro programa.
 
 ### Actualizar y quitar
 
@@ -102,7 +101,7 @@ git pull && ./instalar.sh     # actualizar; cierra y vuelve a abrir la app
 - Formato automático al escribir: `# ` título, `* ` lista, `1. ` numerada, `[] ` tarea, `---` línea, y las direcciones web se vuelven enlaces. Se apaga en el menú **⋮**.
 - Pega texto de la web con su formato, o sin él con `Ctrl+Shift+V`.
 - Símbolos, emoji, fecha, línea horizontal y conteo de palabras.
-- Exporta a PDF, ODT, RTF, TXT, HTML y EPUB (con LibreOffice).
+- Exporta a PDF; y a ODT, RTF, TXT, HTML y EPUB (con LibreOffice).
 - Hojas separadas como en Word, con el membrete o la marca de agua del encabezado en cada una; usa las letras que el documento trae incrustadas y muestra el color de la página.
 - Encabezado y pie de página con número de página y total de hojas: doble clic en el margen de arriba o de abajo, o el botón de la barra.
 - Notas al pie numeradas al fondo de cada hoja; un clic en la llamada la cambia o la quita.
@@ -122,7 +121,7 @@ git pull && ./instalar.sh     # actualizar; cierra y vuelve a abrir la app
 - Formato condicional: mayor, menor, entre, igual, contiene texto, duplicados y escala de color.
 - Listas desplegables con valores escritos o de un rango.
 - Buscar y reemplazar, sin tocar fórmulas ni celdas escondidas.
-- Abre CSV y exporta la hoja activa a CSV, sin LibreOffice.
+- Abre CSV, `.ods` y `.xls`, y exporta la hoja activa a CSV o todo el libro a `.ods`. De `.ods` y `.xls` no se leen gráficas, imágenes, reglas de color ni listas; la app avisa.
 - Inserta y quita filas y columnas también en hojas con tablas, filtros, reglas y gráficas.
 - Filtros, orden, formato de tabla, unir celdas, fijar filas y columnas, varias hojas.
 - La barra ofrece accesos a rellenar celdas, ordenar filas, fijar filas y columnas y convertir fórmulas en valores. En ventanas estrechas siguen disponibles desde «Más».
@@ -198,7 +197,8 @@ En Mac, usa `⌘` en lugar de `Ctrl`.
 
 Guarda una copia antes de editar un archivo importante o con mucho formato.
 
-- **Documentos:** los cortes de hoja son aproximados: un párrafo que no cabe pasa entero a la hoja siguiente y una tabla o imagen más alta que la hoja la alarga, así que pueden no caer donde los pone Word. Las columnas no se ven en pantalla, solo al imprimir, al exportar y en Word. Del encabezado y el pie se edita el texto; sus tablas, cuadros de texto y dibujos se muestran (las imágenes) o se conservan sin cambios. Lo que la app no sabe editar (ecuaciones, cuadros de texto) se muestra como etiqueta gris y se conserva. Las imágenes van en el renglón: el texto no las rodea (si un archivo ya lo trae así, se conserva). No se puede poner una tabla dentro de otra. No hay edición entre varias personas, control de cambios ni historial de versiones.
+- **PDF:** el texto no rodea las imágenes flotantes, las ecuaciones salen en una línea y las gráficas de radar y combinadas muestran un aviso.
+- **Documentos:** en pantalla los cortes de hoja son aproximados (el PDF sí parte párrafos y tablas): un párrafo que no cabe pasa entero a la hoja siguiente y una tabla o imagen más alta que la hoja la alarga, así que pueden no caer donde los pone Word. Las columnas no se ven en pantalla, solo al imprimir, al exportar y en Word. Del encabezado y el pie se edita el texto; sus tablas, cuadros de texto y dibujos se muestran (las imágenes) o se conservan sin cambios. Lo que la app no sabe editar (ecuaciones, cuadros de texto) se muestra como etiqueta gris y se conserva. Las imágenes van en el renglón: el texto no las rodea (si un archivo ya lo trae así, se conserva). No se puede poner una tabla dentro de otra. No hay edición entre varias personas, control de cambios ni historial de versiones.
 - **Hojas:** no se conservan formas, minigráficos, segmentaciones ni controles. La app avisa antes de guardar. No ejecuta macros.
 - **Presentaciones:** no se han verificado en PowerPoint. No reproduce animaciones, audio ni video. Las gráficas de área, dispersión, radar y combinadas se ven como un recuadro.
 - **Letras:** Arial, Times New Roman y Courier New se muestran con las Liberation, y Calibri y Cambria con Carlito y Caladea, si no están instaladas. El archivo conserva el nombre original. Word cambia el nombre de algunas letras incrustadas incompletas; esas no se reconocen.
@@ -238,7 +238,10 @@ python3 oficina.py [archivo]
 | `diapositivas.py` · `laminas.py` | Presentaciones: interfaz y dibujo · temas, transiciones, comentarios y diseños |
 | `estructura.py` · `reglas.py` | Mover filas y columnas · formato condicional y listas |
 | `dialogos_hoja.py` · `csv_oficina.py` | Diálogos de la hoja · leer y escribir CSV |
-| `graficas_dia.py` · `pdf.py` · `buscar_dia.py` | Presentaciones: gráficas · PDF · buscar y reemplazar |
+| `graficas_dia.py` · `buscar_dia.py` | Presentaciones: gráficas · buscar y reemplazar |
+| `pdf.py` · `pdf_lectura.py` · `pdf_texto.py` · `pdf_hoja.py` | Escribir PDF · PDF de documentos · PDF de hojas |
+| `hojas_ajenas.py` · `ods_oficina.py` · `ods_escribir.py` · `openformula.py` | Reconocer hojas de otros formatos · leer `.ods` · exportarlo · traducir fórmulas |
+| `xls_oficina.py` · `xls_formulas.py` · `ole.py` | Leer `.xls` · sus fórmulas · su contenedor |
 | `orador.py` · `presentador.py` | Notas del orador · vista del presentador |
 | `borradores.py` · `guardado.py` · `elegir.py` | Recuperar lo no guardado · hojas grandes en otro hilo · elegir archivos |
 | `correccion.py` · `revisor.py` | Autocorrección · revisión ortográfica guiada |
@@ -253,11 +256,10 @@ python3 -m unittest discover -s pruebas -p 'prueba_[dfls]*.py'    # lectura, esc
 python3 pruebas/prueba_ventana.py /tmp/capturas                  # usa la app completa y guarda capturas
 ```
 
-La segunda abre ventanas. Para que no aparezcan en tu escritorio (requiere `libgtk-4-bin`):
+La segunda abre ventanas; también acepta nombres de partes (`… /tmp/capturas hoja atajos`). Para que no aparezcan en tu escritorio (requiere `xvfb` y `openbox`):
 
 ```sh
-gtk4-broadwayd :7 &
-GDK_BACKEND=broadway BROADWAY_DISPLAY=:7 python3 pruebas/prueba_ventana.py /tmp/capturas
+GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a -s '-screen 0 1920x1080x24' sh -c 'openbox & sleep 1; python3 pruebas/prueba_ventana.py /tmp/capturas'
 ```
 
 ## Créditos
