@@ -123,7 +123,7 @@ class Texto(Edicion, Pagina):
     def __init__(s, ruta=None):
         Pagina.__init__(s); s.busca_op = {'mayus': False, 'palabra': False}; s._rev = 0
         s.doc = D.Documento(ruta); s.tags = {}
-        s.hoja_px = s.doc.medidas(); s.solo = False; s.estrecho = None; s.panel_on = True; s._ortog = s._esq = 0; s.orto_on = True; s.orto = O.Corrector(O.del_equipo(), s.doc.idioma() or ''); s._fondo = AIRE
+        s.hoja_px = s.doc.medidas(); s.solo = False; s.estrecho = None; s.panel_on = False; s._ortog = s._esq = 0; s.orto_on = True; s.orto = O.Corrector(O.del_equipo(), s.doc.idioma() or ''); s._fondo = AIRE
         s.b = Gtk.TextBuffer(enable_undo=False)
         s.v = Vista(buffer=s.b, wrap_mode=Gtk.WrapMode.WORD_CHAR, accepts_tab=True)
         s.v.ed = s; s.v.add_css_class('documento'); s.v.update_property([Gtk.AccessibleProperty.LABEL], ['Documento'])
@@ -144,7 +144,7 @@ class Texto(Edicion, Pagina):
         s.panel = caja(caja(boton('oficina-volver-symbolic', 'Ocultar el esquema', lambda: s.ver_panel(False))), Gtk.ScrolledWindow(child=s.lista_t, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER), vertical=True, width_request=232); s.panel.add_css_class('panel-esquema')
         s.abre_p = boton('oficina-esquema-symbolic', 'Mostrar el esquema', lambda: s.ver_panel(True)); s.abre_p.set_halign(Gtk.Align.START); s.abre_p.set_valign(Gtk.Align.START); s.abre_p.add_css_class('abre-esquema'); s.abre_p.add_css_class('circular')
         o = Gtk.Overlay(child=s.scroll, hexpand=True); o.add_overlay(s.abre_p); m = caja(s.rv, s.panel, o, esp=0, vexpand=True); m.add_css_class('escritorio'); s.con_barra(caja(s.rh, m, vertical=True, esp=0), tarjeta=lambda b: b)
-        va = s.scroll.get_vadjustment(); va.connect('value-changed', lambda *_: (s.rv.queue_draw(), s.revisar())); va.connect('changed', lambda *_: (s.rv.queue_draw(), s.rh.queue_draw(), s.paginas.pedir())); s.ver_panel(True); s.revisar(); s._esquema(); s.paginas.pedir()
+        va = s.scroll.get_vadjustment(); va.connect('value-changed', lambda *_: (s.rv.queue_draw(), s.revisar())); va.connect('changed', lambda *_: (s.rv.queue_draw(), s.rh.queue_draw(), s.paginas.pedir())); s.ver_panel(False); s.revisar(); s._esquema(); s.paginas.pedir()
         al_cambiar_tema(s, s.repintar)
 
     # ----- etiquetas -----

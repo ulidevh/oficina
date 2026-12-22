@@ -25,6 +25,8 @@ def texto(v):
     p = v.pag; b = p.b
     def escribe(t):
         for c in t: b.begin_user_action(); b.insert_at_cursor(c); b.end_user_action()
+    assert not p.panel.get_visible() and p.abre_p.get_visible(), 'el esquema empieza cerrado'
+    p.ver_panel(True); assert p.panel.get_visible(); p.ver_panel(False)
     p.estilo('heading 1'); escribe('Informe\nHola '); p.alternar('b'); escribe('mundo'); p.alternar('b'); escribe(' normal\n')
     l = p.lineas(); assert [x.texto for x in l] == ['Informe', 'Hola mundo normal', ''], [x.texto for x in l]
     assert 'pStyle' in l[0].ppr and not l[1].ppr; assert ['<w:b' in s[1] for s in l[1].segs] == [False, True, False], l[1].segs
