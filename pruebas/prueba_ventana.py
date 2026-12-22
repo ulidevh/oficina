@@ -252,6 +252,69 @@ def objetos(v):
     p.modificado = False; v.tabs.close_page(v.tabs.get_selected_page()); v.set_default_size(920, 720); yield
 
 
+def vectores(v):
+    """Presentación: las gráficas se dibujan y el PDF lleva texto de verdad con el mismo aspecto que la pantalla."""
+    import zipfile, diapositivas as P, leer_pdf, muestra_pptx as M, pdf
+    f = os.path.join(tmp, 'graf.pptx'); M.muestra().save(f); v.set_default_size(1500, 760); v.abrir_ruta(f); yield; yield
+    p = v.pag; p.ir(2); yield; yield; captura(v, '8o-graficas')
+    fichas = []; ficha = p.pin.ficha; p.pin.ficha = lambda sn, n, *a: (fichas.append(n), ficha(sn, n, *a)); sn = Gtk.Snapshot.new(); p.pin.dibujar(sn, p.dia); p.pin.ficha = ficha; assert fichas == ['Gráfica'], fichas          # solo la de radar
+    g = os.path.join(tmp, 'graf2.pptx'); p.guardar(g); a, b = zipfile.ZipFile(f), zipfile.ZipFile(g); assert [n for n in a.namelist() if n.startswith('ppt/') and a.read(n) != b.read(n)] == [], 'guardar cambió una gráfica'
+    p.duplicar(); assert len([x for x in p.dia.shapes if x.has_chart]) == 9; p.deshacer(); d = os.path.join(salida, 'graficas.pdf'); p.a_pdf(d); t = leer_pdf.texto(d)
+    for x in ('Plan 2026', 'Oficina: eficiencia y café', 'Girado treinta', 'Translúcido', 'Renta mensual', 'Dentro del grupo', 'Ventas por zona', 'Porcentaje', '45%', '$12,500'): assert x in t, (x, t)
+    assert max(w for w, _ in leer_pdf.imagenes(d)) <= 400, 'una diapositiva salió como imagen'
+    grande = os.path.join(tmp, 'grande.png'); from PIL import Image; Image.new('RGB', (3000, 2000), (20, 120, 90)).save(grande); p.insertar_imagen(grande); x = p.lz.figura(); x.width, x.height = P.Emu(144 * P.PT), P.Emu(96 * P.PT); p.a_pdf(d); assert max(w for w, _ in leer_pdf.imagenes(d)) in range(590, 640), leer_pdf.imagenes(d)          # reducida a 300 ppp
+    p.deshacer()
+    def falla(*a): raise pdf.SinVectores('prueba')
+    bien, pdf.escribir = pdf.escribir, falla; p.a_pdf(d); pdf.escribir = bien; assert len(leer_pdf.imagenes(d)) == 3          # sin vectores, como antes
+    p.modificado = False; v.tabs.close_page(v.tabs.get_selected_page()); v.set_default_size(920, 720); yield
+
+
+def orador(v):
+    """Presentación: notas del orador, buscar y reemplazar."""
+    import pptx, laminas as L
+    v.set_default_size(1500, 860); v.nuevo('pptx'); yield; yield; p = v.pag; l = p.lz; o = p.orador; assert not o.get_visible() and not p.dia.has_notes_slide
+    v.activate_action('dia.notas', None); yield; assert o.get_visible() and o.con_foco() and p.barra_f.p['notas'].get_active(); o.guardar(); assert not p.dia.has_notes_slide and not p.hechos and not p.modificado
+    def escribe(t):
+        for c in t: o.b.begin_user_action(); o.b.insert_at_cursor(c); o.b.end_user_action()
+    escribe('Saludar al rojo'); assert p.editando() and p.modificado; yield; captura(v, '8p-notas'); v.activate_action('win.f-b', None); p.deshacer(); assert o.texto() != 'Saludar al rojo'; p.rehacer(); assert o.texto() == 'Saludar al rojo' and not p.hechos
+    p.agregar(); yield; assert L.leer_orador(p.p.slides[0]) == 'Saludar al rojo' and o.texto() == '' and not p.dia.has_notes_slide and len(p.hechos) == 2
+    p.deshacer(); assert o.texto() == 'Saludar al rojo'; p.deshacer(); assert o.texto() == '' and not p.dia.has_notes_slide; p.rehacer(); assert o.texto() == 'Saludar al rojo'; p.rehacer(); p.ir(0); p.duplicar(); yield; assert o.texto() == 'Saludar al rojo'; p.mover(1); assert o.texto() == 'Saludar al rojo' and p.i == 2
+    f = os.path.join(tmp, 'notas.pptx'); o.v.grab_focus(); escribe('2'); v._escribir(p, f) if not p.confirmar() else None; q = pptx.Presentation(f); assert [L.leer_orador(d) for d in q.slides] == ['Saludar al rojo', '', '2Saludar al rojo'] or L.leer_orador(q.slides[2]) == 'Saludar al rojo2', [L.leer_orador(d) for d in q.slides]; assert not q.slides[1].has_notes_slide
+    # buscar y reemplazar
+    p.ir(0); l.sel = p.dia.shapes[0].shape_id; l.escribir('Rojo vivo, rojo claro'); l.terminar(); r = p.dia.shapes[0].text_frame.paragraphs[0]; r.runs[0].text = 'Ro'; r.add_run().text = 'jo vivo, rojo claro'; r.runs[0].font.bold = True
+    p.ir(1); p.insertar_tabla(2, 2); f = l.figura(); f.table.cell(1, 0).text = 'ROJO'; p.ir(0); l.sel = None; v.abrir_busqueda(True); yield; assert v.fila_r.get_visible() and v.mayus.get_visible(); v.busca.set_text('rojo'); v._buscar(0); assert p.cuantos == (1, 5) and v.cuenta.get_label() == '1 de 5', p.cuantos; yield; yield; captura(v, '8q-buscar')
+    v._buscar(1); assert p.cuantos == (2, 5) and p.i == 0; v._buscar(1); assert p.cuantos == (3, 5) and p.i == 0 and l.sel is None and o.b.get_selection_bounds(); yield; yield; captura(v, '8r-buscar-notas')
+    v._buscar(1); assert p.i == 1 and l.sel == f.shape_id and l.celda == (1, 0); yield; yield; captura(v, '8s-buscar-tabla'); v._buscar(-1); assert p.cuantos == (3, 5); v._buscar(-1); v._buscar(-1); v._buscar(-1); assert p.cuantos == (5, 5) and p.i == 2; v._buscar(1); assert p.cuantos == (1, 5)
+    v.mayus.set_active(True); assert p.cuantos[1] == 3, p.cuantos; v.mayus.set_active(False); v.palabra.set_active(True); assert p.cuantos[1] == 5 - ('rojo2' in L.leer_orador(p.p.slides[2])); v.palabra.set_active(False); p.ir(0); l.sel = None; v._buscar(0); n = len(p.hechos)
+    v.cambia.set_text('rojo oscuro'); v._reemplazar(False); r = p.dia.shapes[0].text_frame.paragraphs[0]; assert [(x.text, x.font.bold) for x in r.runs] == [('rojo oscuro', True), (' vivo, rojo claro', None)] and len(p.hechos) == n + 1 and p.cuantos == (2, 5), (p.cuantos, [x.text for x in r.runs])
+    p.deshacer(); assert p.dia.shapes[0].text_frame.text == 'Rojo vivo, rojo claro'; v.cambia.set_text('azul'); assert p.reemplazar('rojo', 'azul', True) == 5 and len(p.hechos) == n + 1; assert p.dia.shapes[0].text_frame.text == 'azul vivo, azul claro' and L.leer_orador(p.dia) == o.texto() == 'Saludar al azul' and p.p.slides[1].shapes[-1].table.cell(1, 0).text == 'azul' and 'azul' in L.leer_orador(p.p.slides[2])
+    p.deshacer(); assert p.p.slides[1].shapes[-1].table.cell(1, 0).text == 'ROJO' and L.leer_orador(p.p.slides[2]).count('rojo') == 1 and o.texto() == 'Saludar al rojo'; p.rehacer(); assert p.buscar('rojo') is False and p.reemplazar('rojo', 'x') == 0; v.barra_b.set_search_mode(False); yield; assert not p.hallados
+    f = os.path.join(tmp, 'azul.pptx'); v._escribir(p, f); q = pptx.Presentation(f); assert L.leer_orador(q.slides[0]) == 'Saludar al azul' and q.slides[1].shapes[-1].table.cell(1, 0).text == 'azul'
+    while p.deshacer(): pass
+    assert len(p.p.slides) == 1 and not p.dia.has_notes_slide and o.texto() == ''
+    while p.rehacer(): pass
+    assert len(p.p.slides) == 3 and 'azul' in L.leer_orador(p.p.slides[2])
+    v.set_default_size(420, 700); yield; yield; captura(v, '8t-notas-angosta'); m = p.barra_f.p['mas']; assert m.get_visible() and not p.barra_f.p['notas'].get_visible(); m.popup(); yield; yield; captura(m.get_popover(), '8u-mas-angosta'); m.popdown(); yield
+    ok, c = m.compute_bounds(p.barra_f); assert c.get_x() + c.get_width() <= p.barra_f.get_width(), '«Más» no cabe en la ventana angosta'; p.activate_action('dia.menu', GLib.Variant('s', 'tema')); yield; assert p.suelto.get_visible(); p.suelto.popdown(); yield; yield
+    p.modificado = False; v.tabs.close_page(v.tabs.get_selected_page()); v.set_default_size(920, 720); yield
+
+
+def presentador(v):
+    """Presentación: vista del presentador con un monitor y el reparto con dos."""
+    import muestra_pptx as M, laminas as L, diapositivas as P
+    f = os.path.join(tmp, 'pres.pptx'); q = M.muestra(); L.poner_orador(q.slides[0], 'Dar la bienvenida.\nPedir que apaguen los teléfonos.'); q.save(f); v.abrir_ruta(f); yield; yield; p = v.pag; assert p.orador.get_visible()
+    v.activate_action('dia.presentador', None); yield; yield; s = p.presentando; a = s.oyentes[0]; assert not s.is_fullscreen() and s.get_visible() and a.get_visible() and a.notas.get_label().startswith('Dar la bienvenida') and a.cuenta.get_label() == '1 de 3'; captura(a, '8v-presentador')
+    assert p.presentador() is a and p.presentar() is s; a.publico.ir(1); assert s.i == 1 and a.cuenta.get_label() == '2 de 3' and 'no tiene notas' in a.notas.get_label(); a._tecla(None, Gdk.KEY_Right, 0, Gdk.ModifierType(0)); assert s.i == 2; a._tecla(None, Gdk.KEY_Left, 0, Gdk.ModifierType(0)); assert s.i == 1
+    a.empezo -= 65; a._pulso(); assert a.crono.get_label() in ('01:05', '01:06', '01:07'), a.crono.get_label(); a.pausar(); t = a.tiempo(); yield; assert a.tiempo() == t and a.pausa.get_label() == 'Seguir'; a.reiniciar(); assert a.crono.get_label() == '00:00'; a.pausar(); s.ir(1); yield; captura(a, '8w-presentador-ultima'); s.ir(1); assert a.cuenta.get_label() == 'Fin'
+    a.set_default_size(420, 720); yield; yield; captura(a, '8x-presentador-angosto'); s.ir(-1); a.close(); yield; assert s.cerrada and not s.get_visible() and p.presentando is None and p.i == 2 and not a.pulso
+    a = p.presentador(); yield; s = a.publico; s.close(); yield; assert not a.get_visible() and not a.pulso and p.presentando is None
+    s = p.presentar(); yield; assert s.is_fullscreen() and not s.oyentes; s.close(); yield          # con un monitor, F5 como siempre
+    # con dos monitores: el público en el otro. Aquí solo hay uno, así que se anota a cuál manda cada ventana
+    m, m2, van = P.monitores(p)[0], object(), []; bien = P.monitores, Gtk.Window.fullscreen_on_monitor; P.monitores = lambda w: [m, m2]; P.Proyector.fullscreen_on_monitor = lambda s, x: van.append(('público', x)); P.Presentador.fullscreen_on_monitor = lambda s, x: van.append(('presentador', x))
+    s = p.presentar(0); a = s.oyentes[0]; yield; assert van == [('presentador', m), ('público', m2)] and s.i == 0 and not s.get_decorated(); a.cambiar_pantalla(); assert van[2:] == [('presentador', m2), ('público', m)]; del P.Proyector.fullscreen_on_monitor, P.Presentador.fullscreen_on_monitor; P.monitores = bien[0]
+    p.modificado = False; v.tabs.close_page(v.tabs.get_selected_page()); yield; yield; assert s.cerrada and not a.get_visible(), 'cerrar la pestaña debe terminar la presentación'
+
+
 def herramientas(v):
     import openpyxl
     from PIL import Image
@@ -509,7 +572,7 @@ def P_ancla(*a):
 
 def pasos(v):
     yield; captura(v, '0-inicio')
-    partes = [teclear, como_docs, texto, word, hoja, herramientas, datos] + [diapositivas, laminas, objetos, atajos, dialogos, autoguardado]
+    partes = [teclear, como_docs, texto, word, hoja, herramientas, datos] + [diapositivas, laminas, objetos, vectores, orador, presentador, atajos, dialogos, autoguardado]
     solo = sys.argv[2:]; assert set(solo) <= {f.__name__ for f in partes}, solo
     for f in partes:
         if not solo or f.__name__ in solo: yield from f(v)

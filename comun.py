@@ -22,7 +22,7 @@ ATAJOS_HOJA = {'masfila': '<Ctrl><Alt><Shift>Up', 'masfila-abajo': '<Ctrl><Alt><
                "menu('fondo')": '<Ctrl><Alt>b', "menu('color')": '<Ctrl><Alt>c', "menu('num')": '<Ctrl><Alt>n', "menu('borde')": '<Ctrl><Alt><Shift>b'}
 ATAJOS_DIA = {'agregar': '<Ctrl>m', 'duplicar': '<Ctrl>d', 'subir': '<Alt><Shift>Up', 'bajar': '<Alt><Shift>Down', 'quitar': '<Ctrl><Alt>BackSpace', 'texto': '<Ctrl><Alt>x', 'tabla': '<Ctrl><Alt>t', 'imagen': '<Ctrl><Alt>i',
               'comentar': '<Ctrl><Alt><Shift>m', "menu('forma')": '<Ctrl><Alt>s', "menu('fondo')": '<Ctrl><Alt>b', "menu('diseno')": '<Ctrl><Alt>d', "menu('tema')": '<Ctrl><Alt>e', "menu('trans')": '<Ctrl><Alt>r', "menu('organizar')": '<Ctrl><Alt>o',
-              "alinear('l')": '<Ctrl><Shift>l', "alinear('ctr')": '<Ctrl><Shift>e', "alinear('r')": '<Ctrl><Shift>r'}
+              "alinear('l')": '<Ctrl><Shift>l', "alinear('ctr')": '<Ctrl><Shift>e', "alinear('r')": '<Ctrl><Shift>r', 'notas': '<Ctrl><Alt>n', 'presentador': '<Shift>F5'}
 
 
 def guardar_atomico(ruta, escribir):

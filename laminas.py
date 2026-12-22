@@ -1,5 +1,5 @@
 """Partes de un .pptx que python-pptx no maneja: temas, transiciones, comentarios, diseños, grupos, tablas y números. Sin GTK."""
-import copy, datetime, math, random, uuid
+import copy, datetime, math, random, re, uuid
 from lxml import etree
 from pptx.opc.constants import CONTENT_TYPE as CT, RELATIONSHIP_TYPE as RT
 from pptx.opc.package import Part, _Relationship
@@ -108,12 +108,104 @@ def poner_diseno(d, dis):
     for p in libres: d.shapes.clone_placeholder(p)
 
 
+# ----- texto -----
+def texto_p(p): return ''.join(' ' if h.tag == qn('a:br') else h.findtext(qn('a:t')) or '' for h in p if h.tag in (qn('a:r'), qn('a:br'), qn('a:fld')))
+
+
+def poner_texto(b, t):
+    """Cambia solo los párrafos distintos del txBody; conserva el formato del primero de sus trozos."""
+    ps = b.findall(qn('a:p')); v, n = [texto_p(p) for p in ps], t.split('\n'); a = z = 0
+    while a < min(len(v), len(n)) and v[a] == n[a]: a += 1
+    while z < min(len(v), len(n)) - a and v[-1 - z] == n[-1 - z]: z += 1
+    med = ps[a:len(ps) - z]; ref = copy.deepcopy((med or ps)[0 if med else max(a - 1, 0)]); sig = ps[len(ps) - z] if z else None
+    for i, x in enumerate(n[a:len(n) - z]):
+        if i < len(med): p = med[i]
+        else: p = copy.deepcopy(ref); sig.addprevious(p) if sig is not None else b.append(p)
+        r = next((h.find(qn('a:rPr')) for h in p if h.tag in (qn('a:r'), qn('a:fld'))), None); fin = p.find(qn('a:endParaRPr'))
+        for h in list(p):
+            if h.tag != qn('a:pPr') and h is not fin: p.remove(h)
+        if r is None and fin is not None: r = copy.deepcopy(fin); r.tag = qn('a:rPr')
+        for j, y in enumerate(''.join(c for c in x if c >= ' ' or c == '\t').split(' ')):
+            nuevos = ([etree.SubElement(p, qn('a:br'))] if j else []) + ([etree.SubElement(p, qn('a:r'))] if y else [])
+            for q in nuevos:
+                if r is not None: q.append(copy.deepcopy(r))
+                if q.tag == qn('a:r'): etree.SubElement(q, qn('a:t')).text = y
+                if fin is not None: fin.addprevious(q)
+    for p in med[max(len(n) - z - a, 0):]: b.remove(p)
+
+
+# ----- notas del orador (las de `notas` son los comentarios) -----
+def _cuerpo_orador(d):
+    """txBody de las notas del orador o None. No crea nada."""
+    p = parte(d.part, RT.NOTES_SLIDE)
+    f = p.notes_slide.notes_placeholder if p is not None else None
+    return f._element.find(qn('p:txBody')) if f is not None else None
+
+
+def leer_orador(d):
+    b = _cuerpo_orador(d)
+    return '\n'.join(texto_p(p) for p in b.findall(qn('a:p'))) if b is not None else ''
+
+
+def _soltar_orador(d):
+    for k, r in list(d.part.rels.items()):
+        if r.reltype == RT.NOTES_SLIDE:
+            d.part.rels.pop(k)
+
+
+def poner_orador(d, t):
+    """Escribe las notas de la diapositiva. Sin texto no se crea la hoja de notas, y la que se queda vacía se quita si no tiene nada más."""
+    if t == leer_orador(d):
+        return
+    if not t.strip():
+        if not d.has_notes_slide:
+            return
+        if all(f.is_placeholder for f in d.notes_slide.shapes):
+            return _soltar_orador(d)
+    n = d.notes_slide
+    if n.notes_placeholder is None:          # una hoja de notas sin lugar para el texto: se toma el del patrón
+        m = next((f for f in n.part.notes_master.placeholders if _ph(f).get('type') == 'body'), None)
+        if m is None:
+            return
+        n.shapes.clone_placeholder(m)
+    poner_texto(n.notes_placeholder.text_frame._txBody, t)
+
+
+# ----- nombres de las partes -----
+def nombres_unicos(pres):
+    """Antes de guardar: numera las diapositivas en orden y separa las partes que comparten nombre. Pasa al quitar una y agregar otra,
+    o al deshacer: python-pptx reparte los números sin ver las que están fuera, y en el archivo una taparía a la otra."""
+    pk = pres.part.package
+    pres.part.rename_slide_parts([e.rId for e in pres.slides._sldIdLst])
+    partes = list(pk.iter_parts())
+    todos, vistos = {p.partname for p in partes}, set()
+    for p in partes:
+        if p.partname in vistos:
+            raiz, ext = re.match(r'(.*?)\d*(\.\w+)$', p.partname).groups()
+            n = 1
+            while '%s%d%s' % (raiz, n, ext) in todos:
+                n += 1
+            p.partname = PackURI('%s%d%s' % (raiz, n, ext))
+            todos.add(p.partname)
+        vistos.add(p.partname)
+    for rels in (pk._rels, *(p.rels for p in partes)):
+        for r in rels.values():
+            for k in ('target_partname', 'target_ref'):          # python-pptx recuerda el nombre anterior
+                r.__dict__.pop(k, None)
+
+
 # ----- foto para deshacer -----
 def foto(d):
-    m = d.slide_layout.slide_master; p = parte(d.part, RT.COMMENTS)
-    return {'d': d, 'c': copy.deepcopy(d.element.find(qn('p:cSld'))), 't': [copy.deepcopy(e) for e in _trans(d)], 'n': p.blob if p is not None else None, 'l': _rel_dis(d)._target, 'm': m, 'tema': parte(m.part, RT.THEME).blob, 'bg': copy.deepcopy(m.element.find(qn('p:cSld') + '/' + qn('p:bg')))}
+    m = d.slide_layout.slide_master; p = parte(d.part, RT.COMMENTS); o = parte(d.part, RT.NOTES_SLIDE)
+    return {'o': o, 'oc': copy.deepcopy(o._element.find(qn('p:cSld'))) if o is not None else None, 'd': d, 'c': copy.deepcopy(d.element.find(qn('p:cSld'))), 't': [copy.deepcopy(e) for e in _trans(d)], 'n': p.blob if p is not None else None, 'l': _rel_dis(d)._target, 'm': m, 'tema': parte(m.part, RT.THEME).blob, 'bg': copy.deepcopy(m.element.find(qn('p:cSld') + '/' + qn('p:bg')))}
 def revelar(f):
     d = f['d']; v = d.element.find(qn('p:cSld')); v.getparent().replace(v, copy.deepcopy(f['c'])); d.__dict__.pop('shapes', None); d.__dict__.pop('placeholders', None); _meter(d, [copy.deepcopy(e) for e in f['t']]); _enlazar(d, f['l'])
+    if parte(d.part, RT.NOTES_SLIDE) is not f['o']:
+        _soltar_orador(d)
+        if f['o'] is not None: d.part.relate_to(f['o'], RT.NOTES_SLIDE)
+    if f['o'] is not None:
+        v = f['o']._element.find(qn('p:cSld')); v.getparent().replace(v, copy.deepcopy(f['oc']))
+        for k in ('shapes', 'placeholders'): f['o'].notes_slide.__dict__.pop(k, None)
     if f['n'] is not None or parte(d.part, RT.COMMENTS) is not None: _guardar(d, f['n'] or _raiz(None))
     parte(f['m'].part, RT.THEME).blob = f['tema']; c = f['m'].element.find(qn('p:cSld')); b = c.find(qn('p:bg'))
     if b is not None: c.remove(b)
@@ -245,5 +337,11 @@ def duplicar(pres, d):
             t = ChartPart.load(pk.next_partname(ChartPart.partname_template), r.target_part.content_type, pk, r.target_part.blob)
             for q, z in r.target_part.rels.items(): t.rels._rels[q] = _Relationship(t.rels._base_uri, q, z.reltype, z._target_mode, z._target)
         rels._rels[k] = _Relationship(rels._base_uri, k, r.reltype, r._target_mode, t)
-    if d.has_notes_slide: v = n.notes_slide.element.find(qn('p:cSld')); v.getparent().replace(v, copy.deepcopy(d.notes_slide.element.find(qn('p:cSld'))))
+    if d.has_notes_slide:
+        a, b = d.notes_slide, n.notes_slide
+        v = b.element.find(qn('p:cSld')); v.getparent().replace(v, copy.deepcopy(a.element.find(qn('p:cSld'))))
+        for k in ('shapes', 'placeholders'): b.__dict__.pop(k, None)
+        rels = b.part.rels; rels._rels.clear()          # con los mismos identificadores, para sus enlaces e imágenes
+        for k, r in a.part.rels.items():
+            rels._rels[k] = _Relationship(rels._base_uri, k, r.reltype, r._target_mode, n.part if r.reltype == RT.SLIDE else r._target)
     return n
