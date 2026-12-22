@@ -566,6 +566,19 @@ def atajos(v):
     for t in v.paginas(): t.get_child().modificado = False
 
 
+def en_carpeta(carpeta):
+    """Lleva el selector abierto a esa carpeta; mientras carga la suya puede ignorarlo, así que se insiste hasta que esté."""
+    import elegir
+    d, = elegir._abiertos
+    lista = lambda: d.get_file() and os.path.dirname(d.get_file().get_path() or '') == carpeta
+    fin = time.time() + 15
+    while not lista():
+        assert time.time() < fin, 'el selector no llegó a ' + carpeta
+        d.set_current_folder(Gio.File.new_for_path(carpeta))
+        otra = time.time() + .5
+        while time.time() < otra and not lista(): GLib.MainContext.default().iteration(False)
+
+
 def dialogos(v):
     """Guardar, exportar y abrir pasando por el selector de archivos propio, pulsando su botón."""
     import elegir, docx, zipfile
@@ -575,7 +588,7 @@ def dialogos(v):
     def selector(respuesta=Gtk.ResponseType.ACCEPT):
         d, = elegir._abiertos; assert d.get_visible()
         d.response(respuesta)
-    def en_casa(): d, = elegir._abiertos; d.set_current_folder(Gio.File.new_for_path(casa))
+    def en_casa(): en_carpeta(casa)
     for e in ('docx', 'xlsx', 'pptx'):
         v.nuevo(e); yield
         p = v.pag; p.modificado = True; v.guardar(); yield; en_casa(); yield
@@ -611,15 +624,18 @@ def formatos(v):
             assert time.time() < fin, (que, dichos)
             yield
 
+    def acepta(carpeta):
+        en_carpeta(carpeta)
+        d, = elegir._abiertos
+        d.response(Gtk.ResponseType.ACCEPT)
+
     v.abrir_ruta(completo(casa)); yield; yield
     p = v.pag
     ruta, foto = p.ruta, [x.firma() for x in p.lineas()]
     for e in ('odt', 'rtf', 'txt', 'html', 'epub'):
         dichos.clear()
         v.exportar(e); yield
-        d, = elegir._abiertos
-        d.set_current_folder(Gio.File.new_for_path(casa)); yield
-        d.response(Gtk.ResponseType.ACCEPT)
+        acepta(casa)
         yield from hasta(lambda: any('Copia guardada' in x for x in dichos), e)
         yield
         assert os.path.getsize(os.path.join(casa, 'completo.' + e)) > 100, e
@@ -632,9 +648,8 @@ def formatos(v):
         assert v.pag is p and not p.modificado and p.ruta == ruta and [x.firma() for x in p.lineas()] == foto, e
     p.b.place_cursor(p.b.get_end_iter()); p.b.begin_user_action(); p.b.insert_at_cursor('más'); p.b.end_user_action()
     dichos.clear(); v.exportar('txt'); yield
-    d, = elegir._abiertos
-    os.makedirs(os.path.join(casa, 'otra')); d.set_current_folder(Gio.File.new_for_path(os.path.join(casa, 'otra'))); yield; yield
-    d.response(Gtk.ResponseType.ACCEPT)
+    os.makedirs(os.path.join(casa, 'otra'))
+    acepta(os.path.join(casa, 'otra'))
     yield from hasta(lambda: any('Copia guardada' in x for x in dichos), 'otro')
     assert p.modificado and p.ruta == ruta, 'exportar no guarda el documento'
     yield; v.get_visible_dialog().close(); yield; yield
