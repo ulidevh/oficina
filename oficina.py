@@ -3,7 +3,7 @@
 import json, os, shutil, subprocess, sys, tempfile, threading, time, traceback
 AQUI = os.path.dirname(os.path.realpath(__file__)); sys.path[:0] = [AQUI, os.path.join(AQUI, 'lib')]
 from comun import *
-import sistema
+import elegir, sistema
 from gi.repository import Gio, GLib, Pango
 
 ID = 'io.github.ulidevh.Oficina'
@@ -194,15 +194,9 @@ class Ventana(Adw.ApplicationWindow):
 
     # ----- abrir -----
     def abrir(s):
-        d = Gtk.FileDialog(title='Abrir'); f = Gtk.FileFilter(name='Documentos, hojas y presentaciones')
-        for e in ('docx', 'xlsx', 'xlsm', 'pptx', *(x[1:] for x in OTROS)): f.add_suffix(e)
-        l = Gio.ListStore.new(Gtk.FileFilter); l.append(f); d.set_filters(l)
-        if s.pag and s.pag.ruta: d.set_initial_folder(Gio.File.new_for_path(os.path.dirname(s.pag.ruta)))
-        def listo(d, r):
-            try: fs = d.open_multiple_finish(r)
-            except GLib.Error: return
-            for i in range(fs.get_n_items()): s.abrir_ruta(fs.get_item(i).get_path())
-        d.open_multiple(s, None, listo)
+        carpeta = os.path.dirname(s.pag.ruta) if s.pag and s.pag.ruta else None
+        elegir.abrir(s, 'Abrir', ('Documentos, hojas y presentaciones', ['docx', 'xlsx', 'xlsm', 'pptx', *(x[1:] for x in OTROS)]),
+                     lambda rutas: [s.abrir_ruta(r) for r in rutas], carpeta, varios=True)
 
     def abrir_ruta(s, ruta):
         if not ruta: return s.avisar('Solo se abren archivos de este equipo')
@@ -217,6 +211,13 @@ class Ventana(Adw.ApplicationWindow):
         except PermissionError: return s.avisar('No tienes permiso para abrir «%s»' % os.path.basename(ruta))
         except Exception: traceback.print_exc(); return s.avisar('No se pudo abrir «%s»: el archivo está dañado o tiene contraseña' % os.path.basename(ruta))
         s.agregar(p, ruta); s.app.recordar(ruta)
+
+    def _falta_lo(s):
+        """True si falta LibreOffice, después de explicar cómo instalarlo."""
+        if sistema.soffice(): return False
+        como = 'Instálalo desde libreoffice.org en Aplicaciones.' if MAC else 'En Debian: sudo apt install libreoffice-writer libreoffice-calc'
+        s._preguntar('Falta LibreOffice', 'Oficina lo usa para pasar documentos y hojas a PDF y a otros formatos.\n\n' + como, [], lambda r: None)
+        return True
 
     def _lo(s, entrada, formato, al):
         """Convierte con LibreOffice en segundo plano; al(ruta_resultado o None)."""
@@ -297,20 +298,14 @@ class Ventana(Adw.ApplicationWindow):
         p = Adw.PreferencesPage(); p.add(g); d = Adw.PreferencesDialog(title='Guardado automático', content_width=420, content_height=340); d.add(p); d.filas = sw, n, u; d.present(s); return d
 
     def _elegir(s, nombre, ext, al, p):
-        d = Gtk.FileDialog(title='Guardar como', initial_name=nombre)
-        if p.ruta: d.set_initial_folder(Gio.File.new_for_path(os.path.dirname(p.ruta)))
-        else:
-            c = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOCUMENTS)
-            if c: d.set_initial_folder(Gio.File.new_for_path(c))
-        def listo(d, r):
-            try: f = d.save_finish(r).get_path()
-            except GLib.Error: return
+        carpeta = os.path.dirname(p.ruta) if p.ruta else GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOCUMENTS)
+        def listo(f):
             if not f: return s.avisar('Elige una carpeta de este equipo')
             if os.path.splitext(f)[1].lower() != ext:
                 f += ext
                 if os.path.exists(f): return s._preguntar('Ya existe «%s»' % os.path.basename(f), '¿Quieres reemplazarlo?', [('si', 'Reemplazar', 2)], lambda r: al(f) if r == 'si' else None)
             al(f)
-        d.save(s, None, listo)
+        return elegir.guardar(s, 'Guardar como', nombre, listo, carpeta)
 
     def guardar_como(s, al=None, p=None, copia=False):
         p = p or s.pag; p.confirmar(); b, e = os.path.splitext(s._nombre(p)) if p.ruta or p.propuesto else (p.nombre, ''); e = e if e.lower() in ('.xlsm', p.ext) else p.ext
@@ -326,6 +321,7 @@ class Ventana(Adw.ApplicationWindow):
         finally: p.modificado = mod; shutil.rmtree(t, ignore_errors=True) if hasattr(p, 'a_pdf') else GLib.timeout_add_seconds(200, lambda: shutil.rmtree(t, ignore_errors=True) and False)
 
     def pdf(s):
+        if not hasattr(s.pag, 'a_pdf') and s._falta_lo(): return
         p = s.pag; p.confirmar(); b = os.path.splitext(s._nombre(p))[0]
         def al(destino):
             def fin(r):
@@ -397,12 +393,8 @@ class Ventana(Adw.ApplicationWindow):
         if s.pag: s.pag.enfocar()
 
     def pedir_imagen(s, al=None, titulo='Insertar imagen'):
-        p = s.pag; d = Gtk.FileDialog(title=titulo); f = Gtk.FileFilter(name='Imágenes'); [f.add_suffix(x) for x in ('png', 'jpg', 'jpeg', 'gif', 'bmp', 'tif', 'tiff')]; l = Gio.ListStore.new(Gtk.FileFilter); l.append(f); d.set_filters(l)
-        def listo(d, r):
-            try: f = d.open_finish(r).get_path()
-            except GLib.Error: return
-            if f: (al or p.insertar_imagen)(f)
-        d.open(s, None, listo)
+        p = s.pag
+        elegir.abrir(s, titulo, ('Imágenes', ['png', 'jpg', 'jpeg', 'gif', 'bmp', 'tif', 'tiff']), lambda r: (al or p.insertar_imagen)(r[0]) if r[0] else None)
 
     def pedir_enlace(s):
         p = s.pag
@@ -412,6 +404,7 @@ class Ventana(Adw.ApplicationWindow):
 
     def exportar(s, e):
         """Guarda una copia en otro formato con LibreOffice, sin cambiar el documento abierto."""
+        if s._falta_lo(): return
         p = s.pag; p.confirmar(); b = os.path.splitext(s._nombre(p))[0]
         def al(destino):
             t = tempfile.mkdtemp(prefix='oficina-'); f = os.path.join(t, 'doc' + p.ext)

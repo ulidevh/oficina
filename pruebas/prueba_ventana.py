@@ -327,13 +327,41 @@ def atajos(v):
     for t in v.paginas(): t.get_child().modificado = False
 
 
+def dialogos(v):
+    """Guardar, exportar y abrir pasando por el selector de archivos propio, pulsando su botón."""
+    import elegir, docx, zipfile
+    antes, soffice = elegir.PROPIO, sistema.soffice
+    elegir.PROPIO = True
+    casa = os.path.join(tmp, 'mis archivos'); os.makedirs(casa, exist_ok=True)
+    def selector(respuesta=Gtk.ResponseType.ACCEPT):
+        d, = elegir._abiertos; assert d.get_visible()
+        d.response(respuesta)
+    def en_casa(): d, = elegir._abiertos; d.set_current_folder(Gio.File.new_for_path(casa))
+    for e in ('docx', 'xlsx', 'pptx'):
+        v.nuevo(e); yield
+        p = v.pag; p.modificado = True; v.guardar(); yield; en_casa(); yield
+        selector(Gtk.ResponseType.CANCEL); assert not p.ruta and p.modificado and not elegir._abiertos, 'cancelar no guarda'
+        v.guardar(); yield; en_casa(); yield; selector(); yield
+        assert p.ruta and os.path.dirname(p.ruta) == casa and not p.modificado, p.ruta
+        assert zipfile.ZipFile(p.ruta).testzip() is None
+    v.pdf(); yield; selector(); yield; yield
+    pdf = [x for x in os.listdir(casa) if x.endswith('.pdf')]; assert pdf and open(os.path.join(casa, pdf[0]), 'rb').read(4) == b'%PDF'
+    v.nuevo('docx'); yield; sistema.soffice = lambda: None
+    v.pdf(); yield; d = v.get_visible_dialog(); assert d.get_heading() == 'Falta LibreOffice' and not elegir._abiertos; d.close(); yield; yield
+    v.exportar('odt'); yield; d = v.get_visible_dialog(); assert d.get_heading() == 'Falta LibreOffice'; d.close(); yield; yield
+    v.pag.modificado = False; f = os.path.join(casa, 'abrir ésta.docx'); docx.Document().save(f); n = len(v.paginas())
+    v.abrir(); yield; d, = elegir._abiertos; d.set_file(Gio.File.new_for_path(f)); yield; yield; selector(); yield
+    assert len(v.paginas()) == n + 1 and v.pag.ruta == f
+    elegir.PROPIO, sistema.soffice = antes, soffice
+
+
 def P_ancla(*a):
     import graficas; return graficas.ancla(*a)
 
 
 def pasos(v):
     yield; captura(v, '0-inicio')
-    partes = [teclear, como_docs, texto, word, hoja, herramientas] + [diapositivas, laminas, objetos, atajos, autoguardado]
+    partes = [teclear, como_docs, texto, word, hoja, herramientas] + [diapositivas, laminas, objetos, atajos, dialogos, autoguardado]
     solo = sys.argv[2:]; assert set(solo) <= {f.__name__ for f in partes}, solo
     for f in partes:
         if not solo or f.__name__ in solo: yield from f(v)
