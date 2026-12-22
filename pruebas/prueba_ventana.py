@@ -96,7 +96,7 @@ def como_docs(v):
     espera(); captura(v, "d1-imagen"); t = Image.open(os.path.join(salida, 'd1-imagen.png')).convert('RGB'); ok, r = p.v.compute_bounds(v); cx, cy = int(r.get_x() + x + 200), int(r.get_y() + y); assert p.barra_f.p['im-tam'].get_visible() and not p.barra_f.p['b'].get_visible(), (sorted(p.barra_f.fuera), p.barra_f.get_width()); assert t.getpixel((cx, cy + 20))[0] > 160 and abs(next(k for k in range(-40, 60) if t.getpixel((cx + 60, cy + k))[0] > 160 and t.getpixel((cx + 60, cy + k))[1] < 90) - 2) < 5, 'los tiradores no caen en la imagen'
     g = G(); p._tira_de(g, x + w - 4, y + h - 4); assert g.e == Gtk.EventSequenceState.CLAIMED; p._tirando(g, -200, -100); assert '5.3 × 2.6' in i[2].letrero, i[2].letrero; p._tiro(g, -200, -100); i = p.imagen(); assert [round(k) for k in i[1].tam] == [200, 100], i[1].tam
     p.deshacer(); assert p.imagen_en(b.get_iter_at_offset(i[0])).tam == (400, 200); p.rehacer(); p.elegir_imagen(i[0]); p.girar_imagen('der'); assert [round(k) for k in p.imagen()[1].tam] == [100, 200]; p.con_imagen(lambda o: M.recortar(o, (.5, 0, 0, .25))); assert [round(k) for k in p.imagen()[1].tam] == [50, 150]
-    p.bordear_imagen('1A5FB4'); p.con_imagen(lambda o: M.describir(o, 'Un cuadro rojo')); p.tam_imagen(w=300); assert p.imagen()[1].tam[1] < 864; p.tam_imagen(w=150); assert p.imagen()[2].borde[0] == '1A5FB4' and p.barra_f.p['im-recortar'].get_visible() or not p.barra_f._cabe(); espera(); captura(v, 'd2-imagen'); p.recortar_imagen(); espera(1); captura(v.get_visible_dialog().get_child(), 'd3-recorte'); v.get_visible_dialog().listo(); d = V.tam_imagen(p, p); d.filas[0].set_value(5.08); assert abs(d.filas[1].get_value() - 5.08 * p.imagen()[1].tam[1] / p.imagen()[1].tam[0]) < .02; d.listo(); assert round(p.imagen()[1].tam[0]) == 192
+    p.bordear_imagen('1A5FB4'); p.con_imagen(lambda o: M.describir(o, 'Un cuadro rojo')); p.tam_imagen(w=300); assert p.imagen()[1].tam[1] < 864; p.tam_imagen(w=150); assert p.imagen()[2].borde[0] == '1A5FB4' and p.barra_f.p['im-recortar'].get_visible() or not p.barra_f._cabe(); espera(); assert p.imagen(), ('se perdió la selección', p._sel()); captura(v, 'd2-imagen'); p.recortar_imagen(); espera(1); captura(v.get_visible_dialog().get_child(), 'd3-recorte'); v.get_visible_dialog().listo(); d = V.tam_imagen(p, p); d.filas[0].set_value(5.08); assert abs(d.filas[1].get_value() - 5.08 * p.imagen()[1].tam[1] / p.imagen()[1].tam[0]) < .02; d.listo(); assert round(p.imagen()[1].tam[0]) == 192
     q = p.imagen()[0]; b.place_cursor(b.get_iter_at_offset(q + 1)); assert p.imagen() is None and p._foto is None; pon(p, '\nTabla:\n')
     # tabla: formato por letras, deshacer, combinar, columnas
     p.insertar_tabla(3, 3); espera(); t = next(w for w in p.tablas() if hasattr(w, 'celdas')); c = t.celdas; c[0]._foco(); assert p.celda is c[0]; pon(c[0], 'Hola mundo'); c[0].b.select_range(c[0].b.get_iter_at_offset(5), c[0].b.get_iter_at_offset(10)); p.alternar('b'); p.color('C01C28'); r = c[0].tc.findall('.//' + W + 'r'); assert [k.text for k in r] == ['Hola ', 'mundo'] and r[1].find(W + 'rPr/' + W + 'b') is not None and r[0].find(W + 'rPr/' + W + 'b') is None, ([list(k.itertext()) for k in r], [k.find(W + 'rPr/' + W + 'b') for k in r], len(r))
@@ -459,7 +459,7 @@ def datos(v):
     yield
     yield
     yield
-    assert not p.barra_f.p['reglas'].get_visible() and p.barra_f.p['mas'].get_visible()
+    assert not p.barra_f.p['reglas'].get_visible() and p.barra_f.p['mas'].get_visible(), (v.get_width(), p.barra_f.get_width(), v.is_maximized())
     m = p.barra_f.p['mas']
     m.popup()
     yield
@@ -570,10 +570,23 @@ def atajos(v):
     for t in v.paginas(): t.get_child().modificado = False
 
 
+def en_carpeta(carpeta):
+    """Lleva el selector abierto a esa carpeta; mientras carga la suya puede ignorarlo, así que se insiste hasta que esté."""
+    import elegir
+    d, = elegir._abiertos
+    lista = lambda: d.get_file() and os.path.dirname(d.get_file().get_path() or '') == carpeta
+    fin = time.time() + 15
+    while not lista():
+        assert time.time() < fin, 'el selector no llegó a ' + carpeta
+        d.set_current_folder(Gio.File.new_for_path(carpeta))
+        otra = time.time() + .5
+        while time.time() < otra and not lista(): GLib.MainContext.default().iteration(False)
+
+
 def dialogos(v):
     """Guardar, exportar y abrir pasando por el selector de archivos propio, pulsando su botón."""
     import elegir, docx, zipfile
-    antes, soffice = elegir.PROPIO, sistema.soffice
+    antes = elegir.PROPIO
     elegir.PROPIO = True
     casa = os.path.join(tmp, 'mis archivos'); os.makedirs(casa, exist_ok=True)
     def selector(respuesta=Gtk.ResponseType.ACCEPT):
@@ -596,22 +609,21 @@ def dialogos(v):
         assert zipfile.ZipFile(p.ruta).testzip() is None
     v.pdf(); yield; yield from selector(); yield; yield
     pdf = [x for x in os.listdir(casa) if x.endswith('.pdf')]; assert pdf and open(os.path.join(casa, pdf[0]), 'rb').read(4) == b'%PDF'
-    v.nuevo('docx'); yield; sistema.soffice = lambda: None
+    v.nuevo('docx'); yield
     antes_pdf = len(pdf); v.pdf(); yield; yield from en_casa(); yield from selector(); yield; yield
-    assert not v.get_visible_dialog() and len([x for x in os.listdir(casa) if x.endswith('.pdf')]) == antes_pdf + 1, 'el PDF ya no necesita LibreOffice'
-    v.exportar('odt'); yield; d = v.get_visible_dialog(); assert d.get_heading() == 'Falta LibreOffice'; d.close(); yield; yield
+    assert not v.get_visible_dialog() and len([x for x in os.listdir(casa) if x.endswith('.pdf')]) == antes_pdf + 1
     v.pag.modificado = False; f = os.path.join(casa, 'abrir ésta.docx'); docx.Document().save(f); n = len(v.paginas())
     v.abrir(); yield; d, = elegir._abiertos; d.set_file(Gio.File.new_for_path(f)); yield; yield; yield from selector(); yield
     assert len(v.paginas()) == n + 1 and v.pag.ruta == f
-    elegir.PROPIO, sistema.soffice = antes, soffice
+    elegir.PROPIO = antes
 
 
 def pdfs(v):
     """PDF e impresión de documentos y hojas sin LibreOffice: no dependen de la vista ni tocan el documento."""
     import elegir, leer_pdf, muestra_pdf as M
     from openpyxl import Workbook
-    otras, soffice, propio, avisar, dichos = quietas(v), sistema.soffice, elegir.PROPIO, v.avisar, []
-    sistema.soffice, elegir.PROPIO, v.avisar = lambda: None, True, dichos.append
+    otras, propio, avisar, dichos = quietas(v), elegir.PROPIO, v.avisar, []
+    elegir.PROPIO, v.avisar = True, dichos.append
     def bytes_de(p):
         f = os.path.join(tmp, 'comparar.pdf'); p.a_pdf(f)
         return [d for c, d in leer_pdf._abrir(f).values() if b'/ObjStm' not in c and b'/XRef' not in c]          # todo menos la fecha
@@ -655,7 +667,90 @@ def pdfs(v):
     v._a_pdf(p, listo.append); yield; v.get_visible_dialog().close(); espera(lambda: 'PDF cancelado' in dichos); assert len(listo) == 1; yield; yield
     # si algo no se puede dibujar, se dice
     p.pasos_pdf = lambda f: iter(lambda: 1 / 0, 1); v._a_pdf(p, listo.append); yield; x = v.get_visible_dialog(); assert x.get_heading() == 'No se pudo crear el PDF' and len(listo) == 1; x.close(); yield; yield
-    sistema.soffice, elegir.PROPIO = soffice, propio; del v.avisar; cierra(v, otras); yield
+    elegir.PROPIO = propio; del v.avisar; cierra(v, otras); yield
+
+
+def formatos(v):
+    """Exportar y abrir otros formatos sin LibreOffice, sin cambiar el documento abierto."""
+    import elegir, zipfile
+    from muestra_formatos import completo
+    antes = elegir.PROPIO
+    elegir.PROPIO = True
+    otras, dichos = quietas(v), []
+    avisar = v.avisar
+    v.avisar = lambda t: (dichos.append(t), avisar(t))[1]
+    casa = os.path.join(tmp, 'exportados')
+    os.makedirs(casa)
+
+    def hasta(listo, que):
+        fin = time.time() + 20
+        while not listo():
+            assert time.time() < fin, (que, dichos)
+            yield
+
+    def acepta(carpeta):
+        en_carpeta(carpeta)
+        d, = elegir._abiertos
+        fin = time.time() + 15
+        while d in elegir._abiertos:          # mientras carga la carpeta GTK no hace caso: se pulsa otra vez
+            assert time.time() < fin, 'el selector no se cerró'
+            d.response(Gtk.ResponseType.ACCEPT)
+            yield
+
+    v.abrir_ruta(completo(casa)); yield; yield
+    p = v.pag
+    ruta, foto = p.ruta, [x.firma() for x in p.lineas()]
+    for e in ('odt', 'rtf', 'txt', 'html', 'epub'):
+        dichos.clear()
+        v.exportar(e); yield
+        yield from acepta(casa)
+        yield from hasta(lambda: any('Copia guardada' in x for x in dichos), e)
+        yield
+        assert os.path.getsize(os.path.join(casa, 'completo.' + e)) > 100, e
+        d = v.get_visible_dialog()
+        assert bool(d) == (e in ('txt', 'html', 'epub')), e
+        if d:
+            assert 'comentarios' in d.get_body(), d.get_body()
+            if e == 'html': yield; captura(v, 'f-aviso-exportar')
+            d.close(); yield; yield
+        assert v.pag is p and not p.modificado and p.ruta == ruta and [x.firma() for x in p.lineas()] == foto, e
+    p.b.place_cursor(p.b.get_end_iter()); p.b.begin_user_action(); p.b.insert_at_cursor('más'); p.b.end_user_action()
+    dichos.clear(); v.exportar('txt'); yield
+    os.makedirs(os.path.join(casa, 'otra'))
+    yield from acepta(os.path.join(casa, 'otra'))
+    yield from hasta(lambda: any('Copia guardada' in x for x in dichos), 'otro')
+    assert p.modificado and p.ruta == ruta, 'exportar no guarda el documento'
+    yield; v.get_visible_dialog().close(); yield; yield
+
+    muestras = os.path.join(AQUI, 'muestras')
+    for f in [os.path.join(casa, 'completo.odt'), os.path.join(casa, 'completo.rtf')] + [os.path.join(muestras, 'libreoffice.' + e) for e in ('doc', 'odt', 'rtf')]:
+        n = len(v.paginas())
+        v.abrir_ruta(f)
+        yield from hasta(lambda: len(v.paginas()) > n, f)
+        yield; yield
+        q = v.pag
+        assert not q.ruta and q.modificado and q.ext == '.docx' and v._nombre(q) == os.path.splitext(os.path.basename(f))[0] + '.docx', f
+        assert 'Informe de prueba' in q.b.get_text(*q.b.get_bounds(), False) and '1.' in q.marcas(), f
+        yield; captura(v, 'f-' + os.path.basename(f).replace('.', '-'))
+        g = os.path.join(casa, 'guardado.docx'); q.guardar(g); assert zipfile.ZipFile(g).testzip() is None
+
+    n = len(v.paginas())
+    for nombre, datos, dice in (('roto.doc', bytes(range(256)) * 9, 'dañado'), ('vacío.odt', b'', 'vacío'), ('hoja.rtf', b'%PDF-1.7', 'PDF')):
+        f = os.path.join(casa, nombre)
+        with open(f, 'wb') as x: x.write(datos)
+        dichos.clear(); v.abrir_ruta(f)
+        yield from hasta(lambda: any(dice in x and nombre in x for x in dichos), nombre)
+    dichos.clear(); v.abrir_ruta(os.path.join(casa, 'no está.doc'))
+    yield from hasta(lambda: any('Ya no existe' in x for x in dichos), 'no está')
+    f = os.path.join(casa, 'página.doc')
+    with open(f, 'wb') as x: x.write(b'<html><p>hola<img src="http://malo.example/x.png"></html>')
+    v.abrir_ruta(f)
+    yield from hasta(lambda: len(v.paginas()) > n, f)
+    yield; yield
+    d = v.get_visible_dialog(); assert 'imágenes' in d.get_body(); captura(v, 'f-aviso-abrir'); d.close(); yield; yield
+    v.avisar = avisar
+    cierra(v, otras)
+    elegir.PROPIO = antes
 
 
 def quietas(v):
@@ -750,7 +845,6 @@ def ajenas(v):
     """Hojas .ods y .xls sin LibreOffice: abrir, avisar, exportar y volver a abrir."""
     import openpyxl, shutil
     quietas(v)
-    soffice, sistema.soffice = sistema.soffice, lambda: None
     muestras = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'muestra_hojas')
     avisos = []
     v.avisar = lambda t: avisos.append(t)
@@ -829,7 +923,6 @@ def ajenas(v):
     v.exportar_ods()
     yield from hasta(lambda: avisos and avisos[-1].startswith('No se pudo guardar'))
     del v._elegir, v.avisar
-    sistema.soffice = soffice
     for t in v.paginas(): t.get_child().modificado = False
 
 
@@ -938,15 +1031,29 @@ def P_ancla(*a):
     import graficas; return graficas.ancla(*a)
 
 
+def sin_programas():
+    """La app no llama a otros programas para abrir, exportar ni imprimir: si lo intenta, la prueba falla."""
+    import subprocess
+    real = subprocess.Popen.__init__
+    def init(s, orden, *a, **k):
+        assert orden[0] in (sys.executable, 'screencapture'), 'llamó a otro programa: %s' % (orden,)
+        real(s, orden, *a, **k)
+    subprocess.Popen.__init__ = init
+
+
 def pasos(v):
+    sin_programas()
     import revisor; revisor._vistos.update(corregir=True, oracion=False)      # las demás partes escriben en minúsculas; la mayúscula se prueba en «ortografia»
     yield; captura(v, '0-inicio')
-    partes = [teclear, como_docs, texto, word, hoja, herramientas, datos, ajenas] + [diapositivas, laminas, objetos, vectores, orador, presentador, atajos, angosta, dialogos, pdfs, respaldo, grandes, ortografia, autoguardado]
+    partes = [teclear, como_docs, texto, word, hoja, herramientas, datos, ajenas] + [diapositivas, laminas, objetos, vectores, orador, presentador, atajos, angosta, dialogos, pdfs, formatos, respaldo, grandes, ortografia, autoguardado]
     solo = sys.argv[2:]; assert set(solo) <= {f.__name__ for f in partes}, solo
     for f in partes:
-        if not solo or f.__name__ in solo: yield from f(v)
-    Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK); yield
-    for i, t in enumerate(v.paginas()): v.tabs.set_selected_page(t); yield; yield; captura(v, '9-oscuro-%d' % i)
+        if solo and f.__name__ not in solo: continue
+        yield from f(v)
+        # lo que quedó abierto se ve en oscuro y se cierra: cada parte empieza igual, sola o con las demás
+        e = Adw.StyleManager.get_default(); antes = e.get_color_scheme(); e.set_color_scheme(Adw.ColorScheme.FORCE_DARK); yield
+        for i, t in enumerate(v.paginas()): v.tabs.set_selected_page(t); yield; yield; captura(v, '9-oscuro-%s-%d' % (f.__name__, i))
+        e.set_color_scheme(antes); quietas(v); cierra(v, []); yield
     for t in v.paginas(): t.get_child().modificado = False
 
 

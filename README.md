@@ -76,9 +76,8 @@ Diferencias con Linux:
 | `hunspell-es` | Revisar la ortografía en español (sin él no se subraya nada; la autocorrección sí funciona) |
 | `fonts-liberation` | Ver Arial, Times New Roman y Courier New con sus medidas correctas |
 | `fonts-crosextra-carlito`, `fonts-crosextra-caladea` | Ver Calibri y Cambria con sus medidas correctas |
-| `libreoffice-writer` | Exportar documentos a ODT, RTF, TXT, HTML y EPUB; abrir `.doc`, `.odt` y `.rtf` |
 
-PDF, impresión, CSV, `.ods` y `.xls` no necesitan ningún otro programa.
+Oficina abre, guarda, exporta e imprime todos sus formatos por sí sola: no necesita LibreOffice ni otro programa.
 
 ### Actualizar y quitar
 
@@ -101,7 +100,8 @@ git pull && ./instalar.sh     # actualizar; cierra y vuelve a abrir la app
 - Formato automático al escribir: `# ` título, `* ` lista, `1. ` numerada, `[] ` tarea, `---` línea, y las direcciones web se vuelven enlaces. Se apaga en el menú **⋮**.
 - Pega texto de la web con su formato, o sin él con `Ctrl+Shift+V`.
 - Símbolos, emoji, fecha, línea horizontal y conteo de palabras.
-- Exporta a PDF; y a ODT, RTF, TXT, HTML y EPUB (con LibreOffice).
+- Exporta a PDF, ODT, RTF, TXT, HTML y EPUB. TXT, HTML y EPUB no llevan todo; la app avisa qué falta.
+- Abre `.odt`, `.rtf` y `.doc` como documento nuevo, sin tocar el original, y avisa de lo que no pudo leer.
 - Hojas separadas como en Word, con el membrete o la marca de agua del encabezado en cada una; usa las letras que el documento trae incrustadas y muestra el color de la página.
 - Encabezado y pie de página con número de página y total de hojas: doble clic en el margen de arriba o de abajo, o el botón de la barra.
 - Notas al pie numeradas al fondo de cada hoja; un clic en la llamada la cambia o la quita.
@@ -242,6 +242,8 @@ python3 oficina.py [archivo]
 | `pdf.py` · `pdf_lectura.py` · `pdf_texto.py` · `pdf_hoja.py` | Escribir PDF · PDF de documentos · PDF de hojas |
 | `hojas_ajenas.py` · `ods_oficina.py` · `ods_escribir.py` · `openformula.py` | Reconocer hojas de otros formatos · leer `.ods` · exportarlo · traducir fórmulas |
 | `xls_oficina.py` · `xls_formulas.py` · `ole.py` | Leer `.xls` · sus fórmulas · su contenedor |
+| `convertir.py` · `intermedio.py` · `docx_leer.py` · `docx_armar.py` | Pasar documentos de un formato a otro · forma común · leer y armar `.docx` |
+| `odt.py` · `rtf.py` · `doc_viejo.py` · `pagina_web.py` · `web_leer.py` | ODT · RTF · leer `.doc` · escribir HTML y EPUB · leer HTML |
 | `orador.py` · `presentador.py` | Notas del orador · vista del presentador |
 | `borradores.py` · `guardado.py` · `elegir.py` | Recuperar lo no guardado · hojas grandes en otro hilo · elegir archivos |
 | `correccion.py` · `revisor.py` | Autocorrección · revisión ortográfica guiada |

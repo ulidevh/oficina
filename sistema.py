@@ -35,13 +35,6 @@ def igualar_puntos(aj, mac=MAC):
     aj.props.gtk_xft_dpi = 96 * 1024; aj.props.gtk_font_name = d.to_string()
 
 
-def soffice():
-    """Ruta de LibreOffice o None."""
-    r = shutil.which('soffice')
-    if r or not MAC: return r
-    return next((p for b in ('/Applications', os.path.expanduser('~/Applications')) if os.path.exists(p := b + '/LibreOffice.app/Contents/MacOS/soffice')), None)
-
-
 def enchant():
     """Nombres con los que puede estar la biblioteca de ortografía."""
     if not MAC: return ['libenchant-2.so.2']

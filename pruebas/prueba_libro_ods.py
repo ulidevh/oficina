@@ -2,7 +2,7 @@
 import datetime as dt, io, os, random, re, sys, tempfile, time, unittest, zipfile
 from unittest import mock
 A = os.path.dirname(os.path.realpath(__file__)); R = os.path.dirname(A); sys.path[:0] = [A, R, os.path.join(R, 'lib')]
-import guardado, hojas_ajenas as H, libro as L, ods_escribir as E, ods_oficina as D, openformula as O, openpyxl, sistema
+import guardado, hojas_ajenas as H, libro as L, ods_escribir as E, ods_oficina as D, openformula as O, openpyxl
 from lxml import etree
 from openpyxl.cell.rich_text import CellRichText, TextBlock
 from openpyxl.cell.text import InlineFont
@@ -272,7 +272,7 @@ class Escribir(Base):
 
     def test_sin_libreoffice(s):
         """Nada de esto llama a otro programa."""
-        with mock.patch.object(sistema, 'soffice', lambda: None), mock.patch('subprocess.Popen', side_effect=AssertionError('llamó a otro programa')), \
+        with mock.patch('subprocess.Popen', side_effect=AssertionError('llamó a otro programa')), \
                 mock.patch.dict(os.environ, PATH=''):
             for n in ('muestra_hojas.ods', 'muestra_hojas.xls'):
                 w = H.leer(os.path.join(A, n))

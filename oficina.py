@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """Oficina: documentos, hojas y presentaciones con la sencillez del Editor de texto de GNOME."""
-import json, os, shutil, subprocess, sys, tempfile, threading, time, traceback, uuid
+import io, json, os, shutil, subprocess, sys, tempfile, threading, time, traceback, uuid
 AQUI = os.path.dirname(os.path.realpath(__file__)); sys.path[:0] = [AQUI, os.path.join(AQUI, 'lib')]
 from comun import *
 import borradores, elegir, guardado, sistema
@@ -10,7 +10,7 @@ ID = 'io.github.ulidevh.Oficina'
 VERSION = '0.1'
 PROYECTO = 'https://github.com/ulidevh/oficina'
 DATOS = os.path.join(GLib.get_user_data_dir(), 'oficina')
-OTROS = {'.doc': 'docx', '.odt': 'docx', '.rtf': 'docx'}
+OTROS = ('.doc', '.odt', '.rtf')          # se abren como documento nuevo
 HOJAS_AJENAS = ('.ods', '.xls')          # las lee hojas_ajenas.py y se abren como hoja nueva
 MODO_INTERFAZ = {
     'sistema': ('Del sistema', Adw.ColorScheme.DEFAULT),
@@ -230,7 +230,7 @@ class Ventana(Adw.ApplicationWindow):
         for w in s.app.get_windows():
             for t in (w.paginas() if isinstance(w, Ventana) else []):
                 if t.get_child().ruta and os.path.realpath(t.get_child().ruta) == os.path.realpath(ruta): w.tabs.set_selected_page(t); w.present(); return
-        if ext in OTROS: return s._convertir(ruta, OTROS[ext])
+        if ext in OTROS: return s._abrir_otro(ruta, os.path.basename(ruta))
         if ext == '.csv': return s._abrir_csv(ruta)
         if ext in HOJAS_AJENAS: return s._abrir_ajena(ruta)
         real = os.path.realpath(ruta)
@@ -280,13 +280,6 @@ class Ventana(Adw.ApplicationWindow):
             if error is not None: return mal(v, error)
             bien(v, p)
         guardado.en_otro_hilo(leer, fin)
-
-    def _falta_lo(s):
-        """True si falta LibreOffice, después de explicar cómo instalarlo."""
-        if sistema.soffice(): return False
-        como = 'Instálalo desde libreoffice.org en Aplicaciones.' if MAC else 'En Debian: sudo apt install libreoffice-writer libreoffice-calc'
-        s._preguntar('Falta LibreOffice', 'Oficina lo usa para pasar documentos y hojas a otros formatos.\n\n' + como, [], lambda r: None)
-        return True
 
     def _abrir_csv(s, ruta):
         """El CSV se abre como hoja nueva sin ruta: guardar pregunta dónde y no pisa el original."""
@@ -373,27 +366,28 @@ class Ventana(Adw.ApplicationWindow):
         if hojas == 1: return elegir()
         return s._preguntar('Solo se exporta «%s»' % p.h.title, 'Un CSV guarda una sola hoja, con los valores y sin formato ni fórmulas. Para otra hoja, ábrela y exporta de nuevo.', [('si', 'Exportar…', 1)], elegir)
 
-    def _lo(s, entrada, formato, al):
-        """Convierte con LibreOffice en segundo plano; al(ruta_resultado o None)."""
-        lo = sistema.soffice()
-        if not lo: return s.avisar('Para esto hace falta LibreOffice')
-        tmp = tempfile.mkdtemp(prefix='oficina-')
-        def f():
-            try: subprocess.run([lo, '-env:UserInstallation=file://' + tmp + '/perfil', '--headless', '--convert-to', formato, '--outdir', tmp, entrada], capture_output=True, timeout=180)
-            except (subprocess.TimeoutExpired, OSError): pass
-            r = os.path.join(tmp, os.path.splitext(os.path.basename(entrada))[0] + '.' + formato)
-            def fin():
-                try: al(r if os.path.exists(r) else None)
-                finally: shutil.rmtree(tmp, ignore_errors=True)
-            GLib.idle_add(lambda: fin() and False)
-        threading.Thread(target=f, daemon=True).start()
+    def _abrir_otro(s, ruta, nombre):
+        """Abre .doc, .odt y .rtf en otro hilo, como documento nuevo sin ruta: guardar pregunta dónde y no pisa el original."""
+        import convertir
+        s.avisar('Convirtiendo «%s»…' % nombre)
 
-    def _convertir(s, ruta, e):
-        s.avisar('Convirtiendo «%s»…' % os.path.basename(ruta))
-        def al(r):
-            if not r: return s.avisar('No se pudo convertir «%s»' % os.path.basename(ruta))
-            p = crear('.' + e, r); s.agregar(p, None, os.path.splitext(os.path.basename(ruta))[0] + '.' + e); p.modificado = True
-        s._lo(ruta, e, al)
+        def fin(r, error):
+            v = s.app.ventana() if s.cerrada else s          # la cerraron mientras se leía
+            if error is None:
+                try: p = crear('.docx', io.BytesIO(r[0]))
+                except Exception as e: error = e
+            if isinstance(error, convertir.NoSeAbre): return v.avisar('No se pudo abrir «%s». %s' % (nombre, error))
+            if error is not None: return v.avisar(s._por_que_no_abre(error, nombre))
+            v.agregar(p, None, os.path.splitext(nombre)[0] + '.docx')
+            p.modificado = True
+            v._no_se_conserva('Algunas cosas no se conservaron', 'Al abrir «%s» no se pudo conservar:' % nombre, r[1])
+        guardado.en_otro_hilo(lambda: convertir.abrir(ruta), fin)
+
+    def _no_se_conserva(s, titulo, texto, perdidas):
+        if not perdidas: return
+        d = Adw.AlertDialog(heading=titulo, body=texto + '\n\n• ' + '\n• '.join(perdidas))
+        d.add_response('no', 'Entendido')
+        d.present(s)
 
     def _recientes(s):
         l = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE); l.add_css_class('navigation-sidebar'); rs = s.app.recientes(); l.set_placeholder(Gtk.Label(label='Sin archivos recientes', margin_top=18, margin_bottom=18))
@@ -800,20 +794,38 @@ class Ventana(Adw.ApplicationWindow):
         d.connect('response', lambda d, r: p.enlace(e.get_text().strip()) if r == 'si' and e.get_text().strip() else None); d.present(s); e.grab_focus()
 
     def exportar(s, e):
-        """Guarda una copia en otro formato con LibreOffice, sin cambiar el documento abierto."""
-        if s._falta_lo(): return
-        p = s.pag; p.confirmar(); b = os.path.splitext(s._nombre(p))[0]
+        """Guarda una copia del documento en otro formato, sin cambiar el que está abierto."""
+        import convertir
+        p = s.pag
+        p.confirmar()
+        b = os.path.splitext(s._nombre(p))[0]
+
         def al(destino):
-            t = tempfile.mkdtemp(prefix='oficina-'); f = os.path.join(t, 'doc' + p.ext)
-            def fin(r):
-                try:
-                    if r: guardar_atomico(destino, lambda x: shutil.copyfile(r, x))
-                    s.avisar('Copia guardada en «%s»' % os.path.basename(destino) if r else 'No se pudo exportar')
-                except OSError as x: s.avisar('No se pudo guardar: ' + (x.strerror or str(x)))
-                finally: shutil.rmtree(t, ignore_errors=True)
-            try: p.guardar(f)
-            except Exception: traceback.print_exc(); return fin(None)
-            s.avisar('Exportando…'); s._lo(f, e, fin)
+            nombre, copia = os.path.basename(destino), io.BytesIO()
+            try: p.doc.escribir(p.lineas(), copia)
+            except Exception:
+                traceback.print_exc()
+                return s.avisar('No se pudo exportar')
+            s.avisar('Exportando…')
+
+            def trabajo():
+                datos, perdidas = convertir.exportar(copia.getvalue(), e, b)
+                def escribir(tmp):
+                    with open(tmp, 'wb') as f: f.write(datos)
+                guardar_atomico(destino, escribir)
+                return perdidas
+
+            def fin(perdidas, error):
+                if s.cerrada and error is None: return
+                v = s.app.ventana() if s.cerrada else s
+                if isinstance(error, PermissionError): return v.avisar('No tienes permiso para guardar ahí')
+                if isinstance(error, OSError): return v.avisar('No se pudo guardar: ' + (error.strerror or str(error)))
+                if error is not None:
+                    traceback.print_exception(error)
+                    return v.avisar('No se pudo exportar')
+                v.avisar('Copia guardada en «%s»' % nombre)
+                v._no_se_conserva('La copia no lleva todo', 'El documento abierto sigue igual, pero en «%s» no se conservan:' % nombre, perdidas)
+            guardado.en_otro_hilo(trabajo, fin, esperar=True)
         s._elegir(b + '.' + e, '.' + e, al, p)
 
     def soltar(s, rutas):

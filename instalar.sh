@@ -35,7 +35,7 @@ Exec=/usr/bin/python3 "$APP/oficina.py" %F
 Icon=$ID
 Categories=Office;GTK;GNOME;
 Keywords=word;excel;powerpoint;documento;hoja;presentacion;
-MimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.ms-excel.sheet.macroEnabled.12;application/vnd.openxmlformats-officedocument.presentationml.presentation;
+MimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.ms-excel.sheet.macroEnabled.12;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.oasis.opendocument.text;application/vnd.oasis.opendocument.spreadsheet;application/rtf;application/msword;application/vnd.ms-excel;text/csv;
 StartupWMClass=$ID
 EOF
 update-desktop-database "$D/applications" 2>/dev/null || true
