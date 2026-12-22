@@ -69,3 +69,49 @@ def abrir(ventana, titulo, filtro, al, carpeta=None, varios=False):
         except GLib.Error as e: return None if _cancelado(e) else ventana.avisar('No se pudo elegir el archivo: ' + e.message)
         al([x.get_path() for x in fs])
     (d.open_multiple if varios else d.open)(ventana, None, listo)
+
+
+# ----- imprimir -----
+def _imprimir_propio(ventana, titulo, ruta, al):
+    """El diálogo de GTK: habla directo con las impresoras y también imprime a un archivo."""
+    d = Gtk.PrintUnixDialog(title=titulo, transient_for=ventana, modal=True)
+    C = Gtk.PrintCapabilities
+    d.set_manual_capabilities(C.GENERATE_PDF | C.PAGE_SET | C.COPIES | C.COLLATE | C.REVERSE | C.NUMBER_UP | C.NUMBER_UP_LAYOUT)
+
+    def enviado(trabajo, _, error):
+        _abiertos.discard(trabajo)
+        al('error' if error else 'listo', error.message if error else '')
+
+    def listo(d, r):
+        impresora, ajustes, hoja = d.get_selected_printer(), d.get_settings(), d.get_page_setup()
+        _abiertos.discard(d)
+        d.destroy()
+        if r != Gtk.ResponseType.OK: return al('cancelado', '')
+        if not impresora: return al('error', 'No se eligió ninguna impresora.')
+        if not impresora.accepts_pdf(): return al('error', 'La impresora «%s» no recibe archivos PDF.' % impresora.get_name())
+        try:
+            t = Gtk.PrintJob.new(titulo, impresora, ajustes, hoja)
+            t.set_source_file(ruta)
+            _abiertos.add(t)
+            t.send(enviado, None)
+        except GLib.Error as e: al('error', e.message)
+    d.connect('response', listo)
+    _abiertos.add(d)
+    d.present()
+    return d
+
+
+def imprimir(ventana, titulo, ruta, al):
+    """Muestra el diálogo de impresión para un PDF. Al final llama al('listo', 'cancelado' o 'error', explicación).
+    Gtk.PrintDialog lo pide al portal del escritorio: en Cutefish puede quedarse callado, así que allá se usa el de GTK; en los demás, solo si el portal falla."""
+    propio = hasattr(Gtk, 'PrintUnixDialog')
+    if PROPIO and propio: return _imprimir_propio(ventana, titulo, ruta, al)
+
+    def listo(d, r):
+        try: d.print_file_finish(r)
+        except GLib.Error as e:
+            if _cancelado(e): return al('cancelado', '')
+            if propio: return _imprimir_propio(ventana, titulo, ruta, al)
+            return al('error', e.message)
+        al('listo', '')
+    Gtk.PrintDialog(title=titulo).print_file(ventana, None, Gio.File.new_for_path(ruta), None, listo)

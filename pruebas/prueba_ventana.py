@@ -586,12 +586,65 @@ def dialogos(v):
     v.pdf(); yield; selector(); yield; yield
     pdf = [x for x in os.listdir(casa) if x.endswith('.pdf')]; assert pdf and open(os.path.join(casa, pdf[0]), 'rb').read(4) == b'%PDF'
     v.nuevo('docx'); yield; sistema.soffice = lambda: None
-    v.pdf(); yield; d = v.get_visible_dialog(); assert d.get_heading() == 'Falta LibreOffice' and not elegir._abiertos; d.close(); yield; yield
+    antes_pdf = len(pdf); v.pdf(); yield; en_casa(); yield; selector(); yield; yield
+    assert not v.get_visible_dialog() and len([x for x in os.listdir(casa) if x.endswith('.pdf')]) == antes_pdf + 1, 'el PDF ya no necesita LibreOffice'
     v.exportar('odt'); yield; d = v.get_visible_dialog(); assert d.get_heading() == 'Falta LibreOffice'; d.close(); yield; yield
     v.pag.modificado = False; f = os.path.join(casa, 'abrir ésta.docx'); docx.Document().save(f); n = len(v.paginas())
     v.abrir(); yield; d, = elegir._abiertos; d.set_file(Gio.File.new_for_path(f)); yield; yield; selector(); yield
     assert len(v.paginas()) == n + 1 and v.pag.ruta == f
     elegir.PROPIO, sistema.soffice = antes, soffice
+
+def pdfs(v):
+    """PDF e impresión de documentos y hojas sin LibreOffice: no dependen de la vista ni tocan el documento."""
+    import elegir, leer_pdf, muestra_pdf as M
+    from openpyxl import Workbook
+    otras, soffice, propio, avisar, dichos = quietas(v), sistema.soffice, elegir.PROPIO, v.avisar, []
+    sistema.soffice, elegir.PROPIO, v.avisar = lambda: None, True, dichos.append
+    def bytes_de(p):
+        f = os.path.join(tmp, 'comparar.pdf'); p.a_pdf(f)
+        return [d for c, d in leer_pdf._abrir(f).values() if b'/ObjStm' not in c and b'/XRef' not in c]          # todo menos la fecha
+    def espera(que, s=20):
+        fin = time.time() + s
+        while not que() and time.time() < fin: GLib.MainContext.default().iteration(False)
+        assert que(), 'no llegó'
+    d = os.path.join(tmp, 'para pdf.docx'); M.documento().d.save(d); h = os.path.join(tmp, 'para pdf.xlsx'); M.libro().guardar(h)
+    for ruta, n in ((d, 16), (h, 11)):
+        v.abrir_ruta(ruta); yield; yield; p = v.pag; assert p.ruta == ruta
+        if p.ext == '.docx':
+            p.b.select_range(p.b.get_iter_at_offset(3), p.b.get_iter_at_offset(40)); vista = lambda: (p.b.get_insert and p.b.get_iter_at_mark(p.b.get_insert()).get_offset(), p.b.get_iter_at_mark(p.b.get_selection_bound()).get_offset(), p.modificado)
+        else: p.r.poner_sel((2, 1, 9, 3)); vista = lambda: (p.r.sel, p.r.act, p.h.title, p.modificado, p.r.vadjustment.get_value())
+        antes = vista(); uno = bytes_de(p); assert bytes_de(p) == uno; assert vista() == antes and not p.modificado, (antes, vista())
+        assert abs(len(leer_pdf.paginas(os.path.join(tmp, 'comparar.pdf'))) - n) <= 1
+        p.zoom(1); p.zoom(1); p.buscar('a'); Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK); yield; yield
+        assert bytes_de(p) == uno, 'el PDF cambió con el zoom, la búsqueda o el modo oscuro'
+        Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_LIGHT); p.zoom(0); yield
+        # imprimir: el diálogo de GTK, cancelado y luego a un archivo
+        v.imprimir(); espera(lambda: elegir._abiertos); w, = elegir._abiertos; assert type(w).__name__ == 'PrintUnixDialog'; yield; yield; w.response(Gtk.ResponseType.CANCEL); yield; assert not elegir._abiertos and not v.get_visible_dialog()
+        impresoras = []; Gtk.enumerate_printers(lambda q, _: impresoras.append(q) and False, None, True)
+        virtual = next(q for q in impresoras if q.is_virtual()); salio = os.path.join(tmp, 'impreso.pdf'); g = Gtk.PrintSettings(); g.set('output-uri', GLib.filename_to_uri(salio)); g.set('output-file-format', 'pdf')
+        class Elegida(Gtk.PrintUnixDialog):
+            def get_selected_printer(s): return virtual
+            def get_settings(s): return g
+        clase, Gtk.PrintUnixDialog = Gtk.PrintUnixDialog, Elegida; v.imprimir(); espera(lambda: elegir._abiertos); w, = elegir._abiertos; yield; w.response(Gtk.ResponseType.OK); espera(lambda: 'Enviado a imprimir' in dichos); Gtk.PrintUnixDialog = clase; dichos.clear()
+        assert len(leer_pdf.paginas(salio)) == len(leer_pdf.paginas(os.path.join(tmp, 'comparar.pdf'))) and not elegir._abiertos; os.unlink(salio)
+    # el portal del escritorio falla: se usa el diálogo de GTK, y si tampoco se puede, se dice
+    class Portal:
+        def __init__(s, **k): pass
+        def print_file(s, w, _, f, c, al): GLib.idle_add(lambda: al(s, None) and False)
+        def print_file_finish(s, r): raise GLib.Error.new_literal(Gtk.dialog_error_quark(), 'sin portal', Gtk.DialogError.FAILED)
+    clase, Gtk.PrintDialog, elegir.PROPIO = Gtk.PrintDialog, Portal, False; v.imprimir(); espera(lambda: elegir._abiertos); w, = elegir._abiertos; w.response(Gtk.ResponseType.OK); yield; yield
+    x = v.get_visible_dialog(); assert x.get_heading() == 'No se pudo imprimir' and 'impresora' in x.get_body(), x; captura(v, 'p0-sin-imprimir'); x.close(); yield; yield; Gtk.PrintDialog, elegir.PROPIO = clase, True
+    # una hoja grande: avance a la vista, sin edición mientras tanto, y se puede cancelar
+    from libro import Libro
+    w = Workbook()
+    for i in range(12000): w.active.append(['fila %d' % i, i, i * 1.5, 'x'])
+    p = O.crear('.xlsx', None, Libro(w)); v.agregar(p); yield; yield; listo = []; v._a_pdf(p, lambda r: listo.append(len(leer_pdf.paginas(r)))); x = v.get_visible_dialog(); assert x.get_heading() == 'Creando el PDF' and not v.get_action_enabled('deshacer')
+    espera(lambda: x.get_extra_child().get_fraction() > .4); assert 'Página' in x.get_extra_child().get_text(); captura(v, 'p1-avance'); assert v.get_visible_dialog() is x; espera(lambda: listo, 60); assert listo[0] > 100 and v.get_action_enabled('deshacer'); yield; yield; assert not v.get_visible_dialog()
+    v._a_pdf(p, listo.append); yield; v.get_visible_dialog().close(); espera(lambda: 'PDF cancelado' in dichos); assert len(listo) == 1; yield; yield
+    # si algo no se puede dibujar, se dice
+    p.pasos_pdf = lambda f: iter(lambda: 1 / 0, 1); v._a_pdf(p, listo.append); yield; x = v.get_visible_dialog(); assert x.get_heading() == 'No se pudo crear el PDF' and len(listo) == 1; x.close(); yield; yield
+    sistema.soffice, elegir.PROPIO = soffice, propio; del v.avisar; cierra(v, otras); yield
+
 
 def quietas(v):
     """Las pestañas de otras partes: ya sin cambios ni copias de respaldo."""
@@ -789,7 +842,7 @@ def P_ancla(*a):
 def pasos(v):
     import revisor; revisor._vistos.update(corregir=True, oracion=False)      # las demás partes escriben en minúsculas; la mayúscula se prueba en «ortografia»
     yield; captura(v, '0-inicio')
-    partes = [teclear, como_docs, texto, word, hoja, herramientas, datos] + [diapositivas, laminas, objetos, vectores, orador, presentador, atajos, angosta, dialogos, respaldo, grandes, ortografia, autoguardado]
+    partes = [teclear, como_docs, texto, word, hoja, herramientas, datos] + [diapositivas, laminas, objetos, vectores, orador, presentador, atajos, angosta, dialogos, pdfs, respaldo, grandes, ortografia, autoguardado]
     solo = sys.argv[2:]; assert set(solo) <= {f.__name__ for f in partes}, solo
     for f in partes:
         if not solo or f.__name__ in solo: yield from f(v)
