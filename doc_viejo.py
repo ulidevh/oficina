@@ -455,7 +455,9 @@ class _Lector:
             elif c == 0x6412:
                 l, m = i16(o, 0), u16(o, 2)
                 p['linea'] = 1.0 if not l else round(l / 240, 3) if m else ('exacto' if l < 0 else 'minimo', abs(l) / 20)
-            elif c in (0xc60d, 0xc615): s.tabuladores(o, p, c == 0xc615)
+            elif c in (0xc60d, 0xc615):
+                try: s.tabuladores(o, p, c == 0xc615)
+                except (IndexError, struct.error): pass          # dañados: se quedan los del estilo
             elif c in (0x442d, 0xc64d): p['sombra'] = shd80(o) if c == 0x442d else shd(o, 1) if len(o) > 10 else None
             elif 0x6424 <= c <= 0x6427 or 0xc64e <= c <= 0xc651:
                 l = ('arriba', 'izq', 'abajo', 'der')[c - (0x6424 if c < 0x7000 else 0xc64e)]
