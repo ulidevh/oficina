@@ -10,6 +10,8 @@ import pdf
 from laminas import poner_texto, texto_p
 from orador import PanelNotas
 from presentador import Presentador, monitores
+import ortografia
+import revisor
 from regla import ReglaLienzo
 from pptx.enum.shapes import MSO_SHAPE_TYPE as TIPO
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
@@ -681,7 +683,7 @@ class Lienzo(Gtk.Widget):
         s.ed.set_justification({'ctr': Gtk.Justification.CENTER, 'r': Gtk.Justification.RIGHT}.get(e['algn'], Gtk.Justification.LEFT)); s.ed.set_parent(s); b.connect('changed', lambda b: (s.reacomodar(), setattr(s.pag, 'modificado', True)))
         k = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE); k.connect('key-pressed', lambda c, k, q, m: (s.terminar(), s.grab_focus(), True)[2] if k == Gdk.KEY_Escape else (s.otra_celda(-1 if k == Gdk.KEY_ISO_Left_Tab or m & Gdk.ModifierType.SHIFT_MASK else 1), True)[1] if tb and k in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab) else False); s.ed.add_controller(k)
         if t: b.set_text(t) if not ''.join(texto_p(p) for p in ps).strip() else b.insert(b.get_end_iter(), t)
-        b.place_cursor(b.get_end_iter()); s.ed.grab_focus(); s.queue_allocate(); s.queue_draw()
+        s.orto_ed = revisor.Subrayado(s.pag, s.ed); b.place_cursor(b.get_end_iter()); s.ed.grab_focus(); s.queue_allocate(); s.queue_draw()
 
     def reacomodar(s):          # GtkTextView mide bien su alto hasta después de validar las líneas
         f = lambda: (s.ed.queue_resize() if s.ed else None) and False; f(); GLib.timeout_add(40, f)
@@ -714,7 +716,8 @@ class Diapositivas(Pagina):
         if not len(s.p.slides): s.p.slides.add_slide(s.p.slide_layouts[min(6, len(s.p.slide_layouts) - 1)])
         s.pin = Pintor(s.p, s); s.lista = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE); s.lista.add_css_class('diapositivas'); s.lista.connect('row-selected', s._elige); s.lz = Lienzo(s)
         m = Gio.Menu(); ac = Gio.SimpleActionGroup(); a = Gio.SimpleAction.new('nueva', GLib.VariantType('i')); a.connect('activate', lambda a, v: s.agregar(v.get_int32())); ac.add_action(a); s.insert_action_group('dia', ac)
-        for n, f in {'agregar': lambda: s.agregar(), 'duplicar': s.duplicar, 'subir': lambda: s.mover(-1), 'bajar': lambda: s.mover(1), 'quitar': s.quitar, 'texto': lambda: s.lz.usar('texto'), 'tabla': lambda: s.insertar_tabla(),
+        s.orto = ortografia.Corrector(ortografia.del_equipo())
+        for n, f in {'revisar-ortografia': lambda: revisor.abrir(s), 'agregar': lambda: s.agregar(), 'duplicar': s.duplicar, 'subir': lambda: s.mover(-1), 'bajar': lambda: s.mover(1), 'quitar': s.quitar, 'texto': lambda: s.lz.usar('texto'), 'tabla': lambda: s.insertar_tabla(),
                      'imagen': lambda: s.pedir_imagen(), 'notas': lambda: s.ver_notas(), 'presentador': lambda: s.presentador(), 'desde-inicio': lambda: s.presentar(0), 'reemplazar': lambda: s.get_root().abrir_busqueda(True), 'comentar': lambda: GLib.timeout_add(150, lambda: s.comentar() and False)}.items():
             a = Gio.SimpleAction.new(n, None); a.connect('activate', lambda *_, f=f: (f(), s.sincronizar())); ac.add_action(a)
         for n, f in {'menu': s._menu, 'alinear': s.alinear}.items():
@@ -1156,7 +1159,7 @@ class Diapositivas(Pagina):
         l = [('Duplicar figura', lambda: s.orden_figura('copia')), ('Traer al frente', lambda: s.orden_figura('frente')), ('Enviar al fondo', lambda: s.orden_figura('atras'))]
         l += [('Insertar fila abajo', lambda: s.cambiar_tabla('f', 1)), ('Insertar columna a la derecha', lambda: s.cambiar_tabla('c', 1)), ('Quitar fila', lambda: s.cambiar_tabla('f', -1)), ('Quitar columna', lambda: s.cambiar_tabla('c', -1))] if es_tabla(f) else []
         l += ([('Agrupar', s.agrupar)] if len(s.lz.elegidas()) > 1 else []) + ([('Desagrupar', s.desagrupar)] if x == qn('p:grpSp') else []) + ([('Girar 90° a la derecha', lambda: s.girar(90))] if x not in (None, qn('p:graphicFrame')) else []) + ([('Interlineado 1.5', lambda: s.interlineado(1.5))] if x == qn('p:sp') else [])
-        l += [('Insertar tabla', s.insertar_tabla), ('Insertar imagen…', lambda: s.pedir_imagen()), ('Comentario…', luego(s.comentar)), ('Ocultar las notas del orador' if s.orador.get_visible() else 'Notas del orador', luego(s.ver_notas)), ('Buscar y reemplazar…', luego(lambda: s.get_root().abrir_busqueda(True))), ('Presentar desde el principio', luego(lambda: s.presentar(0))), ('Vista del presentador', luego(s.presentador)), ('Duplicar diapositiva', s.duplicar), ('Quitar los números de diapositiva' if L.hay_numeros(s.p) else 'Numerar las diapositivas', s.numerar),
+        l += [('Revisar ortografía…', luego(lambda: revisor.abrir(s))), ('Insertar tabla', s.insertar_tabla), ('Insertar imagen…', lambda: s.pedir_imagen()), ('Comentario…', luego(s.comentar)), ('Ocultar las notas del orador' if s.orador.get_visible() else 'Notas del orador', luego(s.ver_notas)), ('Buscar y reemplazar…', luego(lambda: s.get_root().abrir_busqueda(True))), ('Presentar desde el principio', luego(lambda: s.presentar(0))), ('Vista del presentador', luego(s.presentador)), ('Duplicar diapositiva', s.duplicar), ('Quitar los números de diapositiva' if L.hay_numeros(s.p) else 'Numerar las diapositivas', s.numerar),
               ('Imprimir…', lambda: s.activate_action('win.imprimir', None)), ('Mostrar u ocultar las reglas', lambda: [r.set_visible(not r.get_visible()) for r in (s.rh, s.rv)])]
         l = [(s.armar[n][0] + '…', luego(lambda n=n: s.abrir_menu(n))) for n in ('fondo', 'diseno', 'tema', 'trans') if s._sin_lugar(n)] + l
         return opciones(l, None, lambda f: f(), c)

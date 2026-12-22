@@ -581,13 +581,17 @@ class Hoja(Pagina):
                      'masfila-abajo': lambda: s.filas('f', 1, despues=True), 'mascol-der': lambda: s.filas('c', 1, despues=True), 'hoja-nueva': s.hoja_nueva, 'filtro': s.filtro, 'ajustar': s.envolver,
                      'suma': lambda: s.funcion('SUMA'), 'funcion': s.buscar_funcion, 'moneda': lambda: s.formato_num('"$"#,##0.00'), 'porcentaje': lambda: s.formato_num('0%'), 'menosd': lambda: s.decimales(-1), 'masd': lambda: s.decimales(1),
                      'bordes': lambda: s.borde('todos'), 'sinbordes': lambda: s.borde(None), 'valores': s.convertir_en_valores, 'grafica': lambda: s.insertar_grafica('barras'),
-                     'comentar': lambda: GLib.timeout_add(150, lambda: s.comentar() and False), 'enlace': lambda: s.pedir_enlace(), 'limpiar': s.limpiar_formato,
+                     'comentar': lambda: GLib.timeout_add(150, lambda: s.comentar() and False), 'enlace': lambda: s.pedir_enlace(), 'limpiar': s.limpiar_formato, 'revisar-ortografia': s.revisar_ortografia,
                      'reglas': s.ver_reglas, 'quitareglas': s.quitar_reglas, 'lista': s.crear_lista,
                      'quitalista': s.quitar_lista, 'elegir': s.elegir_de_lista, 'csv': s.exportar_csv}.items():
             a = Gio.SimpleAction.new(n, None); a.connect('activate', lambda *_, f=f: (f(), s.sincronizar())); g.add_action(a)
         for n, f in {'alinear': s.alinear, 'menu': s.abrir_menu, 'regla': s.nueva_regla}.items():
             a = Gio.SimpleAction.new(n, GLib.VariantType('s')); a.connect('activate', lambda _, v, f=f: (f(v.get_string()), s.sincronizar())); g.add_action(a)
         s.insert_action_group('hoja', g); s._pestanas(); s.con_barra(cuerpo, tarjeta=s._tarjeta); s.seleccion()
+
+    def revisar_ortografia(s):
+        import revisor
+        revisor.abrir(s)
 
     def _tarjeta(s, b): return caja(b, s.renglon, s.ayuda_funcion, vertical=True, esp=0)
 
@@ -1239,7 +1243,7 @@ class Hoja(Pagina):
         desplegable = [('Elegir de la lista (Alt+↓)', s.elegir_de_lista), ('Crear o cambiar lista…', s.crear_lista), ('Quitar lista', s.quitar_lista)]
         b.menu('lista', 'Lista desplegable', lambda c: opciones(desplegable, None, luego, c), 'oficina-casillas-symbolic').set_always_show_arrow(False)
         en_mas = [('Formato condicional…', s.ver_reglas), ('Quitar formato condicional', s.quitar_reglas), *desplegable, ('Exportar esta hoja a CSV…', s.exportar_csv)]
-        b.menu('mas', 'Más', lambda c: opciones([('Fijar hasta esta celda', s.fijar), ('Dar formato de tabla', s.como_tabla), ('Unir o separar celdas', s.unir), ('Ajustar texto a la celda', s.envolver), ('Quitar formato', s.limpiar_formato), ('Poner enlace…', lambda: s.pedir_enlace()), ('Comentario…', lambda: GLib.timeout_add(150, lambda: s.comentar() and False)), ('Imprimir…', lambda: s.activate_action('win.imprimir', None)),
+        b.menu('mas', 'Más', lambda c: opciones([('Revisar ortografía…', s.revisar_ortografia), ('Fijar hasta esta celda', s.fijar), ('Dar formato de tabla', s.como_tabla), ('Unir o separar celdas', s.unir), ('Ajustar texto a la celda', s.envolver), ('Quitar formato', s.limpiar_formato), ('Poner enlace…', lambda: s.pedir_enlace()), ('Comentario…', lambda: GLib.timeout_add(150, lambda: s.comentar() and False)), ('Imprimir…', lambda: s.activate_action('win.imprimir', None)),
                ('Tachado', lambda: s.alternar('strike')), ('Todos los bordes', lambda: s.borde('todos')), ('Menos decimales', lambda: s.decimales(-1)), ('Más decimales', lambda: s.decimales(1)), ('Centrar en vertical', lambda: s.vertical('center')), ('Inclinar texto', lambda: s.girar(45)), *ordenar,
                ('Buscar función…', s.buscar_funcion), *rellenar, ('Convertir fórmulas en valores', s.convertir_en_valores),
                *[(n, lambda f=f: luego(f)) for n, f in en_mas], *insertar, *quitar, *editar], None, lambda f: f(), c), 'oficina-puntos-symbolic').set_always_show_arrow(False)

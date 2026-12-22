@@ -2,6 +2,8 @@
 import os, sys, tempfile, time, traceback
 AQUI = os.path.dirname(os.path.realpath(__file__)); sys.path[:0] = [AQUI, os.path.dirname(AQUI)]
 tmp = tempfile.mkdtemp(); os.environ['XDG_DATA_HOME'] = os.path.join(tmp, 'datos')
+dic = os.environ.get('ENCHANT_CONFIG_DIR') or os.path.expanduser('~/.config/enchant'); os.environ['ENCHANT_CONFIG_DIR'] = os.path.join(tmp, 'enchant')      # «Agregar al diccionario» no toca el tuyo
+import shutil; shutil.copytree(dic, os.environ['ENCHANT_CONFIG_DIR']) if os.path.isdir(dic) else os.makedirs(os.environ['ENCHANT_CONFIG_DIR'])
 import oficina as O, sistema
 sistema.idioma = lambda: 'es_MX'      # las pruebas escriben en español aunque el equipo esté en otro idioma
 from comun import *
@@ -714,14 +716,80 @@ def grandes(v):
     n = len(v.paginas()); v.abrir_ruta(f); yield from hasta(lambda: not v.app.abriendo); assert len(v.paginas()) == n; yield
     import gc; assert gc.isenabled()
 
+def ortografia(v):
+    """Autocorrección al escribir, revisión guiada (F7) y subrayado en las presentaciones."""
+    import docx, openpyxl, pptx, revisor
+    app = v.get_application()
+    antes = dict(revisor._vistos); revisor._vistos.clear()
+    def espera(s=.5):
+        t0 = time.time()
+        while time.time() - t0 < s: GLib.MainContext.default().iteration(False)
+    def pon(p, t):
+        for c in t: p.b.begin_user_action(); p.b.delete_selection(True, True); p.b.insert_interactive_at_cursor(c, -1, True); p.b.end_user_action()
+    def lee(p): return [l.texto for l in p.lineas()]
+    v.set_default_size(1300, 800); v.nuevo('docx'); yield; p = v.pag; b = p.b
+    # cuerpo: acentos, letras cambiadas, mayúscula inicial; lo ambiguo queda igual
+    pon(p, 'tambien creo qeu la informacion esta mas clara, el Sr. juan. luego mira tambien.com y a@informacion.mx '); t = lee(p)[0]
+    assert t.rstrip() == 'También creo que la información esta mas clara, el Sr. juan. Luego mira tambien.com y a@informacion.mx', t
+    pon(p, '\nDespues'); pon(p, '\n'); assert lee(p)[1] == 'Después', lee(p)
+    # deshacer: solo la corrección, con el cursor en su lugar, y no insiste
+    pon(p, 'Creo que tambien '); assert lee(p)[2].startswith('Creo que también'); n = b.get_iter_at_mark(b.get_insert()).get_offset(); assert p.deshacer(); assert lee(p)[2].startswith('Creo que tambien'), lee(p)
+    assert b.get_iter_at_mark(b.get_insert()).get_offset() == n; pon(p, 'y tambien '); assert lee(p)[2].startswith('Creo que tambien y tambien'), lee(p)
+    for _ in range(9): p.deshacer()
+    while p.rehacer(): pass
+    assert lee(p)[2].startswith('Creo que tambien y tambien'), lee(p)
+    pon(p, '\nhola '); assert lee(p)[3].startswith('Hola'); p.deshacer(); assert lee(p)[3].startswith('hola'); pon(p, 'que tal '); assert lee(p)[3].startswith('hola que tal')
+    # conserva el formato y no toca la letra de código
+    pon(p, '\nLa '); p.alternar('b'); pon(p, 'solucion'); p.alternar('b'); pon(p, ' final'); s = p.lineas()[4].segs; assert [(x[0], '<w:b' in x[1]) for x in s] == [('La ', False), ('solución', True), (' final', False)], s
+    pon(p, '\nVer '); p.letra('Courier New'); pon(p, 'informacion '); assert lee(p)[5].startswith('Ver informacion'), lee(p); p.letra('Arial')
+    # interruptores: separados y recordados
+    p.ac_orto['corregir'].activate(None); assert app.ajustes()['autocorregir'] is False; pon(p, '\ntambien ahi '); assert lee(p)[6].startswith('Tambien ahi'), lee(p)
+    p.ac_orto['oracion'].activate(None); pon(p, '\nnada '); assert lee(p)[7].startswith('nada'); [a.activate(None) for a in p.ac_orto.values()]; assert app.ajustes()['autocorregir'] and app.ajustes()['mayuscula_oracion']
+    # celdas de tabla
+    p.insertar_tabla(2, 2); yield; t = next(w for w in p.tablas()); c = t.celdas[0]; c.grab_focus(); yield; pon(c, 'despues qeu '); assert lee(c)[0].startswith('Después que'), lee(c)
+    p.deshacer(); c = t.celdas[0]; assert lee(c)[0].startswith('Después qeu'), lee(c); c.grab_focus(); pon(c, 'a qeu '); assert lee(c)[0].startswith('Después qeu a qeu'), lee(c); espera(); captura(v, 'o1-documento')
+    m = p.barra_f.p['mas']; m.popup(); espera(); captura(m.get_popover(), 'o2-mas'); m.popdown()
+    p.modificado = False; con = 'es' not in p.orto.faltan
+    # sin diccionario de español (solo el inglés): no marca nada, avisa una vez y la autocorrección sigue
+    import ortografia as Q; abrir = Q.Corrector._abrir; Q.Corrector._abrir = lambda s, k: None if k.startswith('es') else abrir(s, k); avisos = []
+    for vez in (1, 2):
+        v.nuevo('docx'); yield; p = v.pag; p.avisar = avisos.append; pon(p, 'esto es una prueva qeu habla de la carta '); espera(.8); t = p.b.get_tag_table().lookup('orto'); i = p.b.get_start_iter(); assert not t or not i.has_tag(t) and not i.forward_to_tag_toggle(t), 'marcó sin diccionario'
+        assert lee(p)[0].startswith('Esto es una prueva que habla'), lee(p); assert app.ajustes().get('sin_diccionario') == ['es'] and len(avisos) == 1 and 'hunspell-es' in avisos[0], avisos; p.modificado = False
+    captura(v, 'o3-sin-diccionario'); assert revisor.revisar(p) is None and len(avisos) == 2; Q.Corrector._abrir = abrir
+    if not con: revisor._vistos.clear(); revisor._vistos.update(antes); print('SIN DICCIONARIO DE ESPAÑOL: no se probó la revisión guiada'); return
+    # revisión guiada: cuerpo y tabla
+    f = os.path.join(tmp, 'orto.docx'); d = docx.Document(); d.add_paragraph('Esta prueva es la primera. Mira https://prueva.mx o prueva@a.mx'); q = d.add_paragraph('Otra '); q.add_run('pru').bold = True; q.add_run('eva y un cazza'); x = d.add_table(1, 2); x.cell(0, 0).text = 'La prueva de la celda'; x.cell(0, 1).text = 'Zutanez'; d.add_paragraph('Prueva final con el zutanez'); d.save(f)
+    v.abrir_ruta(f); yield; p = v.pag; ini = lee(p); D = revisor.revisar(p); r = D.r; espera(); assert r.actual[3] == 'prueva' and 'prueba' in r.sugerencias(), r.actual; captura(v, 'o4-revision')
+    D.entrada.set_text('prueba'); D.hacer('cambiar'); assert lee(p)[0].startswith('Esta prueba') and 'prueva.mx' in lee(p)[0]; assert p.deshacer() and lee(p) == ini; r.n = r.o = 0; r.siguiente(); assert r.actual[3] == 'prueva' and r.actual[1] == 5
+    D.entrada.set_text('prueba'); D.hacer('cambiar_todas'); w = next(p.tablas()); assert lee(p)[1].startswith('Otra prueba') and lee(p)[-1].startswith('Prueba final') and lee(w.celdas[0]) == ['La prueba de la celda'], (lee(p), lee(w.celdas[0]))
+    s = p.lineas()[1].segs; assert ''.join(x[0] for x in s if '<w:b' in x[1]) == 'pru', s
+    assert p.deshacer(); w = next(p.tablas()); assert lee(p) == ini and lee(w.celdas[0]) == ['La prueva de la celda']; assert p.rehacer(); w = next(p.tablas()); assert lee(w.celdas[0]) == ['La prueba de la celda']
+    assert r.actual[3] == 'cazza', r.actual; D.hacer('omitir'); assert r.actual[3] == 'Zutanez' and r.actual[0].donde == 'Tabla', r.actual; captura(v, 'o5-tabla'); D.hacer('omitir_todas'); assert r.actual[3] == 'zutanez'; D.hacer('agregar'); assert not r.actual and p.orto.bien('zutanez'); espera(); captura(v, 'o6-fin'); D.close(); espera()
+    g = os.path.join(tmp, 'orto2.docx'); p.guardar(g); d = docx.Document(g); assert d.tables[0].cell(0, 0).text == 'La prueba de la celda' and d.paragraphs[1].text == 'Otra prueba y un cazza'; p.modificado = False
+    # hoja: texto sí; fórmulas, números y encabezados de tabla no; dos hojas en un paso
+    f = os.path.join(tmp, 'orto.xlsx'); l = openpyxl.Workbook(); h = l.active; h['A1'] = 'Una prueva de texto'; h['A2'] = '="prueva"'; h['A3'] = 5; h2 = l.create_sheet('Dos'); h2['B2'] = 'prueva'; h2['B3'] = 'cazza'; l.save(f)
+    v.abrir_ruta(f); yield; p = v.pag; D = revisor.revisar(p); espera(); assert D.r.actual[0].donde.startswith('Celda A1'), D.r.actual; captura(v, 'o7-hoja'); D.entrada.set_text('prueba'); D.hacer('cambiar_todas'); W = p.l.w
+    assert W['Dos']['B2'].value == 'prueba' and W.worksheets[0]['A1'].value == 'Una prueba de texto' and W.worksheets[0]['A2'].value == '="prueva"'; assert D.r.actual[3] == 'cazza' and p.h.title == 'Dos'; D.hacer('omitir'); assert not D.r.actual; D.close(); espera()
+    assert p.deshacer() and W['Dos']['B2'].value == 'prueva' and W.worksheets[0]['A1'].value == 'Una prueva de texto'; p.rehacer(); g = os.path.join(tmp, 'orto2.xlsx'); p.guardar(g); l = openpyxl.load_workbook(g); assert l['Dos']['B2'].value == 'prueba' and l.worksheets[0]['A3'].value == 5 and l.worksheets[0]['A2'].value == '="prueva"'; p.modificado = False
+    # presentación: subrayado y sugerencias al escribir, en cuadro y en tabla; F7
+    v.nuevo('pptx'); yield; p = v.pag; p.lz.sel = p.dia.shapes[0].shape_id; p.lz.escribir('Una prueva de título'); espera(.8); S = p.lz.orto_ed; i = S.b.get_iter_at_offset(5); assert i.has_tag(S.t) and not S.b.get_iter_at_offset(13).has_tag(S.t); captura(v, 'o8-diapositiva')
+    assert S.menu(i).get_n_items() == 2; S.corregir('prueba'); espera(.8); assert S.b.get_text(*S.b.get_bounds(), False) == 'Una prueba de título' and not S.b.get_start_iter().forward_to_tag_toggle(S.t); p.deshacer(); assert 'prueva' in S.b.get_text(*S.b.get_bounds(), False); p.lz.terminar()
+    p.insertar_tabla(2, 2); yield; p.lz.celda = (0, 0); p.lz.escribir('La cazza'); espera(.8); S = p.lz.orto_ed; assert S.b.get_iter_at_offset(4).has_tag(S.t); D = revisor.revisar(p); espera(); assert D.r.actual[3] == 'prueva', D.r.actual; captura(v, 'o9-presentacion'); D.entrada.set_text('prueba'); D.hacer('cambiar'); assert p.dia.shapes[0].text_frame.text == 'Una prueba de título' and D.r.actual[3] == 'cazza', D.r.actual
+    D.entrada.set_text('caza'); D.hacer('cambiar'); assert not D.r.actual; D.close(); espera(); g = os.path.join(tmp, 'orto.pptx'); p.guardar(g); x = pptx.Presentation(g).slides[0].shapes; assert x[0].text_frame.text == 'Una prueba de título' and next(q for q in x if q.has_table).table.cell(0, 0).text == 'La caza'; p.deshacer(); p.deshacer(); assert 'prueva' in p.dia.shapes[0].text_frame.text
+    # F7 llega a la acción de cada clase de archivo
+    for e in ('docx', 'xlsx', 'pptx'): v.nuevo(e); yield; v.pag.grupos[{'docx': 'doc', 'xlsx': 'hoja', 'pptx': 'dia'}[e]].activate_action('revisar-ortografia', None); espera(.6); assert v.pag._dialogo_orto, e; v.pag._dialogo_orto.close(); espera(.3)
+    for t in v.paginas(): t.get_child().modificado = False
+    revisor._vistos.clear(); revisor._vistos.update(antes)
+
 
 def P_ancla(*a):
     import graficas; return graficas.ancla(*a)
 
 
 def pasos(v):
+    import revisor; revisor._vistos.update(corregir=True, oracion=False)      # las demás partes escriben en minúsculas; la mayúscula se prueba en «ortografia»
     yield; captura(v, '0-inicio')
-    partes = [teclear, como_docs, texto, word, hoja, herramientas, datos] + [diapositivas, laminas, objetos, vectores, orador, presentador, atajos, angosta, dialogos, respaldo, grandes, autoguardado]
+    partes = [teclear, como_docs, texto, word, hoja, herramientas, datos] + [diapositivas, laminas, objetos, vectores, orador, presentador, atajos, angosta, dialogos, respaldo, grandes, ortografia, autoguardado]
     solo = sys.argv[2:]; assert set(solo) <= {f.__name__ for f in partes}, solo
     for f in partes:
         if not solo or f.__name__ in solo: yield from f(v)

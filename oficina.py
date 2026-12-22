@@ -76,6 +76,7 @@ scrolledwindow.pildora { margin: 2px 10px 6px 10px; border-radius: 22px; backgro
 .diapositivas { background: transparent; }
 .diapositivas row { border-radius: 9px; margin: 3px 8px; padding: 5px; }
 .texto-diapositiva, .texto-diapositiva text { background: transparent; }
+.contexto-orto { padding: 10px 12px; }
 .negro { background: black; }
 .diapositivas row:selected { background: none; }
 .diapositivas row .card { border-radius: 9px; }
@@ -725,7 +726,7 @@ class Ventana(Adw.ApplicationWindow):
 
     def atajos(s):
         g = Gtk.Grid(column_spacing=24, row_spacing=8, margin_top=18, margin_bottom=24, margin_start=24, margin_end=24)
-        for i, (a, t) in enumerate((('Ctrl+O', 'Abrir'), ('Ctrl+S', 'Guardar'), ('Ctrl+Shift+S', 'Guardar como'), ('Ctrl+T', 'Pestaña nueva del mismo tipo'), ('Ctrl+N', 'Ventana nueva'), ('Ctrl+W · Ctrl+Q', 'Cerrar pestaña · Salir'), ('Ctrl+Z · Ctrl+Shift+Z', 'Deshacer · Rehacer'), ('Ctrl+F · Ctrl+H', 'Buscar · Buscar y reemplazar'), ('Ctrl+P', 'Imprimir'), ('F10', 'Mostrar u ocultar la barra de formato'), (sistema.TEXTO_CONFIGURACION, 'Configuración'),
+        for i, (a, t) in enumerate((('Ctrl+O', 'Abrir'), ('Ctrl+S', 'Guardar'), ('Ctrl+Shift+S', 'Guardar como'), ('Ctrl+T', 'Pestaña nueva del mismo tipo'), ('Ctrl+N', 'Ventana nueva'), ('Ctrl+W · Ctrl+Q', 'Cerrar pestaña · Salir'), ('Ctrl+Z · Ctrl+Shift+Z', 'Deshacer · Rehacer'), ('Ctrl+F · Ctrl+H', 'Buscar · Buscar y reemplazar'), ('Ctrl+P', 'Imprimir'), ('F7', 'Revisar ortografía'), ('F10', 'Mostrar u ocultar la barra de formato'), (sistema.TEXTO_CONFIGURACION, 'Configuración'),
                 ('Ctrl+B · I · U', 'Negrita · Cursiva · Subrayado'), ('Ctrl+Alt+0 a 3', 'Texto normal o título 1 a 3'), ('Ctrl+K', 'Documento y hoja: enlace'), ('Ctrl+. · ' + sistema.TEXTO_SUBINDICE, 'Documento: superíndice · subíndice'), ('Ctrl+Shift+L · E · R · J', 'Documento: alinear'), ('Ctrl+Shift+7 · 8 · 9', 'Documento: listas'), ('Ctrl+Shift+V', 'Documento: pegar sin formato'), ('Ctrl+] · Ctrl+[', 'Letra más grande · más chica'), ('Ctrl++ · Ctrl+−', 'Acercar · Alejar'), ('F2 · Ctrl+D', 'Hoja: editar celda · rellenar hacia abajo'), ('F5', 'Presentar'))):
             l = Gtk.Label(label=atajo(a), xalign=0); l.add_css_class('dim-label'); g.attach(l, 0, i, 1, 1); g.attach(Gtk.Label(label=t, xalign=0), 1, i, 1, 1)
         g = Gtk.ScrolledWindow(child=g, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, propagate_natural_width=True)
