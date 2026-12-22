@@ -38,7 +38,7 @@ _writer.write_cell = _celda_con_valor
 class Libro:
     def __init__(s, ruta=None):
         s.riesgos = []; s.viejos = {}; s.editado = False; s._vistas = {}; s.rev = 0
-        if isinstance(ruta, openpyxl.Workbook): s.w, ruta = ruta, None          # ya leído (CSV)
+        if isinstance(ruta, openpyxl.Workbook): s.w, s.viejos, ruta = ruta, getattr(ruta, 'viejos', {}), None          # ya leído (CSV, .ods, .xls)
         elif ruta:
             with warnings.catch_warnings():
                 warnings.simplefilter('ignore')
