@@ -587,11 +587,88 @@ def dialogos(v):
     pdf = [x for x in os.listdir(casa) if x.endswith('.pdf')]; assert pdf and open(os.path.join(casa, pdf[0]), 'rb').read(4) == b'%PDF'
     v.nuevo('docx'); yield; sistema.soffice = lambda: None
     v.pdf(); yield; d = v.get_visible_dialog(); assert d.get_heading() == 'Falta LibreOffice' and not elegir._abiertos; d.close(); yield; yield
-    v.exportar('odt'); yield; d = v.get_visible_dialog(); assert d.get_heading() == 'Falta LibreOffice'; d.close(); yield; yield
     v.pag.modificado = False; f = os.path.join(casa, 'abrir ésta.docx'); docx.Document().save(f); n = len(v.paginas())
     v.abrir(); yield; d, = elegir._abiertos; d.set_file(Gio.File.new_for_path(f)); yield; yield; selector(); yield
     assert len(v.paginas()) == n + 1 and v.pag.ruta == f
     elegir.PROPIO, sistema.soffice = antes, soffice
+
+
+def formatos(v):
+    """Exportar y abrir otros formatos sin LibreOffice, sin cambiar el documento abierto."""
+    import elegir, zipfile
+    from muestra_formatos import completo
+    antes, soffice = elegir.PROPIO, sistema.soffice
+    elegir.PROPIO, sistema.soffice = True, lambda: None
+    otras, dichos = quietas(v), []
+    avisar = v.avisar
+    v.avisar = lambda t: (dichos.append(t), avisar(t))[1]
+    casa = os.path.join(tmp, 'exportados')
+    os.makedirs(casa)
+
+    def hasta(listo, que):
+        fin = time.time() + 20
+        while not listo():
+            assert time.time() < fin, (que, dichos)
+            yield
+
+    v.abrir_ruta(completo(casa)); yield; yield
+    p = v.pag
+    ruta, foto = p.ruta, [x.firma() for x in p.lineas()]
+    for e in ('odt', 'rtf', 'txt', 'html', 'epub'):
+        dichos.clear()
+        v.exportar(e); yield
+        d, = elegir._abiertos
+        d.set_current_folder(Gio.File.new_for_path(casa)); yield
+        d.response(Gtk.ResponseType.ACCEPT)
+        yield from hasta(lambda: any('Copia guardada' in x for x in dichos), e)
+        yield
+        assert os.path.getsize(os.path.join(casa, 'completo.' + e)) > 100, e
+        d = v.get_visible_dialog()
+        assert bool(d) == (e in ('txt', 'html', 'epub')), e
+        if d:
+            assert 'comentarios' in d.get_body(), d.get_body()
+            if e == 'html': yield; captura(v, 'f-aviso-exportar')
+            d.close(); yield; yield
+        assert v.pag is p and not p.modificado and p.ruta == ruta and [x.firma() for x in p.lineas()] == foto, e
+    p.b.place_cursor(p.b.get_end_iter()); p.b.begin_user_action(); p.b.insert_at_cursor('más'); p.b.end_user_action()
+    dichos.clear(); v.exportar('txt'); yield
+    d, = elegir._abiertos
+    os.makedirs(os.path.join(casa, 'otra')); d.set_current_folder(Gio.File.new_for_path(os.path.join(casa, 'otra'))); yield; yield
+    d.response(Gtk.ResponseType.ACCEPT)
+    yield from hasta(lambda: any('Copia guardada' in x for x in dichos), 'otro')
+    assert p.modificado and p.ruta == ruta, 'exportar no guarda el documento'
+    yield; v.get_visible_dialog().close(); yield; yield
+
+    muestras = os.path.join(AQUI, 'muestras')
+    for f in [os.path.join(casa, 'completo.odt'), os.path.join(casa, 'completo.rtf')] + [os.path.join(muestras, 'libreoffice.' + e) for e in ('doc', 'odt', 'rtf')]:
+        n = len(v.paginas())
+        v.abrir_ruta(f)
+        yield from hasta(lambda: len(v.paginas()) > n, f)
+        yield; yield
+        q = v.pag
+        assert not q.ruta and q.modificado and q.ext == '.docx' and v._nombre(q) == os.path.splitext(os.path.basename(f))[0] + '.docx', f
+        assert 'Informe de prueba' in q.b.get_text(*q.b.get_bounds(), False) and '1.' in q.marcas(), f
+        yield; captura(v, 'f-' + os.path.basename(f).replace('.', '-'))
+        g = os.path.join(casa, 'guardado.docx'); q.guardar(g); assert zipfile.ZipFile(g).testzip() is None
+
+    n = len(v.paginas())
+    for nombre, datos, dice in (('roto.doc', bytes(range(256)) * 9, 'dañado'), ('vacío.odt', b'', 'vacío'), ('hoja.rtf', b'%PDF-1.7', 'PDF')):
+        f = os.path.join(casa, nombre)
+        with open(f, 'wb') as x: x.write(datos)
+        dichos.clear(); v.abrir_ruta(f)
+        yield from hasta(lambda: any(dice in x and nombre in x for x in dichos), nombre)
+    dichos.clear(); v.abrir_ruta(os.path.join(casa, 'no está.doc'))
+    yield from hasta(lambda: any('Ya no existe' in x for x in dichos), 'no está')
+    f = os.path.join(casa, 'página.doc')
+    with open(f, 'wb') as x: x.write(b'<html><p>hola<img src="http://malo.example/x.png"></html>')
+    v.abrir_ruta(f)
+    yield from hasta(lambda: len(v.paginas()) > n, f)
+    yield; yield
+    d = v.get_visible_dialog(); assert 'imágenes' in d.get_body(); captura(v, 'f-aviso-abrir'); d.close(); yield; yield
+    v.avisar = avisar
+    cierra(v, otras)
+    elegir.PROPIO, sistema.soffice = antes, soffice
+
 
 def quietas(v):
     """Las pestañas de otras partes: ya sin cambios ni copias de respaldo."""
@@ -789,7 +866,7 @@ def P_ancla(*a):
 def pasos(v):
     import revisor; revisor._vistos.update(corregir=True, oracion=False)      # las demás partes escriben en minúsculas; la mayúscula se prueba en «ortografia»
     yield; captura(v, '0-inicio')
-    partes = [teclear, como_docs, texto, word, hoja, herramientas, datos] + [diapositivas, laminas, objetos, vectores, orador, presentador, atajos, angosta, dialogos, respaldo, grandes, ortografia, autoguardado]
+    partes = [teclear, como_docs, texto, word, hoja, herramientas, datos] + [diapositivas, laminas, objetos, vectores, orador, presentador, atajos, angosta, dialogos, formatos, respaldo, grandes, ortografia, autoguardado]
     solo = sys.argv[2:]; assert set(solo) <= {f.__name__ for f in partes}, solo
     for f in partes:
         if not solo or f.__name__ in solo: yield from f(v)
