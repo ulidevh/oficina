@@ -1,9 +1,9 @@
 #!/usr/bin/python3
 """Oficina: documentos, hojas y presentaciones con la sencillez del Editor de texto de GNOME."""
-import json, os, shutil, subprocess, sys, tempfile, threading, time, traceback
+import json, os, shutil, subprocess, sys, tempfile, threading, time, traceback, uuid
 AQUI = os.path.dirname(os.path.realpath(__file__)); sys.path[:0] = [AQUI, os.path.join(AQUI, 'lib')]
 from comun import *
-import elegir, sistema
+import borradores, elegir, guardado, sistema
 from gi.repository import Gio, GLib, Pango
 
 ID = 'io.github.ulidevh.Oficina'
@@ -99,7 +99,11 @@ def colores(paleta, modo_oscuro):
     return '\n'.join(reglas)
 
 
-def crear(ext, ruta=None):
+def crear(ext, ruta=None, libro=None):
+    """Página nueva o del archivo `ruta`; `libro` es una hoja ya leída en otro hilo."""
+    if libro is not None:
+        from hoja import Hoja
+        return Hoja(ruta, libro)
     if ext in ('.docx',): from texto import Texto as C
     elif ext in ('.xlsx', '.xlsm'): from hoja import Hoja as C
     elif ext == '.pptx': from diapositivas import Diapositivas as C
@@ -111,6 +115,8 @@ def corta(r): return r.replace(GLib.get_home_dir(), '~', 1) if r.startswith(GLib
 
 
 class Ventana(Adw.ApplicationWindow):
+    cerrada = False
+
     def __init__(s, app):
         super().__init__(application=app, default_width=1180, default_height=780, title='Oficina'); s.app = app; s.set_size_request(360, 300)
         s.abrir_b = Adw.SplitButton(label='Abrir', tooltip_text=atajo('Abrir un archivo (Ctrl+O)'), action_name='win.abrir', dropdown_tooltip='Recientes')
@@ -136,7 +142,7 @@ class Ventana(Adw.ApplicationWindow):
         s.busca.connect('stop-search', lambda e: s.barra_b.set_search_mode(False))
         s.cuenta = Gtk.Label(css_classes=['dim-label', 'numeric']); s.mayus = Gtk.ToggleButton(label='Aa', tooltip_text='Distinguir mayúsculas', css_classes=['flat'], visible=False); s.palabra = Gtk.ToggleButton(label='“ ”', tooltip_text='Solo palabras completas', css_classes=['flat'], visible=False)
         s.cambia = Gtk.Entry(hexpand=True, placeholder_text='Reemplazar con'); s.cambia.connect('activate', lambda *_: s._reemplazar(False)); uno, todos = Gtk.Button(label='Reemplazar'), Gtk.Button(label='Todos'); uno.connect('clicked', lambda *_: s._reemplazar(False)); todos.connect('clicked', lambda *_: s._reemplazar(True))
-        s.fila_r = caja(s.cambia, uno, todos, visible=False); s.ver_r = boton('oficina-reemplazar-symbolic', 'Reemplazar (Ctrl+H)', palanca=True); s.ver_r.connect('toggled', lambda b: s.fila_r.set_visible(b.get_active()))
+        s.fila_r = caja(s.cambia, uno, todos, visible=False); s.ver_r = boton('oficina-reemplazar-symbolic', 'Reemplazar (Ctrl+H)', palanca=True); s.ver_r.connect('toggled', lambda b: s.fila_r.set_visible(b.get_active() and b.get_visible()))
         for b_ in (s.mayus, s.palabra): b_.connect('toggled', lambda *_: s._buscar(0))
         s.barra_b = Gtk.SearchBar(child=Adw.Clamp(child=caja(caja(s.busca, s.cuenta, s.mayus, s.palabra, boton('oficina-subir-symbolic', 'Anterior', lambda: s._buscar(-1)), boton('oficina-bajar-symbolic', 'Siguiente', lambda: s._buscar(1)), s.ver_r), s.fila_r, vertical=True), maximum_size=520))
         s.barra_b.connect('notify::search-mode-enabled', lambda *_: None if s.barra_b.get_search_mode() or not s.pag else (s.pag.limpiar_busqueda(), s.pag.enfocar()))
@@ -146,7 +152,7 @@ class Ventana(Adw.ApplicationWindow):
         s.pila = Gtk.Stack(); s.pila.add_css_class('pagina-fondo'); s.pila.add_named(Adw.StatusPage(title='Empieza algo', description='o arrastra aquí un archivo', child=ini), 'inicio'); s.pila.add_named(s.tabs, 'tabs')
         tb = Adw.ToolbarView(top_bar_style=Adw.ToolbarStyle.FLAT); tb.add_top_bar(barra); tb.add_top_bar(Adw.TabBar(view=s.tabs)); tb.add_top_bar(s.barra_b)
         s.avisos = Adw.ToastOverlay(child=s.pila); tb.set_content(s.avisos); s.set_content(tb)
-        for n, f in {'abrir': s.abrir, 'guardar': s.guardar, 'guardar-como': s.guardar_como, 'autoguardado': s.tiempo_guardado, 'pdf': s.pdf, 'imprimir': s.imprimir, 'buscar': s.abrir_busqueda, 'deshacer': lambda: s.pag and s.pag.deshacer(), 'rehacer': lambda: s.pag and s.pag.rehacer(), 'cerrar': s.cerrar_pestana,
+        for n, f in {'abrir': s.abrir, 'guardar': s.guardar, 'guardar-como': s.guardar_como, 'autoguardado': s.tiempo_guardado, 'pdf': s.pdf, 'imprimir': s.imprimir, 'buscar': s.abrir_busqueda, 'reemplazar': lambda: s.abrir_busqueda(True), 'deshacer': lambda: s.pag and s.pag.deshacer(), 'rehacer': lambda: s.pag and s.pag.rehacer(), 'cerrar': s.cerrar_pestana,
                      'acercar': lambda: s.pag and s.pag.zoom(1), 'alejar': lambda: s.pag and s.pag.zoom(-1), 'zoom0': lambda: s.pag and s.pag.zoom(0), 'presentar': s.presentar, 'atajos': s.atajos, 'acerca': s.acerca, 'configuracion': s.configuracion, 'formato': lambda: s.pag and s.fb.set_active(not s.fb.get_active()),
                      'ventana': lambda: s.app.ventana().present(), 'nueva-pestana': lambda: s.nuevo((s.pag.ext if s.pag else '.docx')[1:]), **{'f-' + k: (lambda k=k: s.pag and s.pag.tecla(k)) for k in ('b', 'i', 'u', 'mas', 'menos', 'estilo0', 'estilo1', 'estilo2', 'estilo3')}}.items():
             x = Gio.SimpleAction.new(n, None); x.connect('activate', lambda *_, f=f: f()); s.add_action(x)
@@ -165,29 +171,41 @@ class Ventana(Adw.ApplicationWindow):
 
     def agregar(s, p, ruta=None, nombre=None):
         p.ruta, p.sello, p.propuesto, p.avisado = ruta, s._sello(ruta), nombre, False; p.avisar = s._avisar_de(p); p.pedir_imagen = lambda: p.get_root().pedir_imagen(); p.pedir_enlace = lambda: p.get_root().pedir_enlace(); p.ver_barra(s.fb.get_active())
-        p._auto = 0; p.pausa = False; p.tardo = 0; p.hora = None; t = s.tabs.append(p); p.connect('notify::modificado', lambda p, _: (p.get_root()._titulos() if isinstance(p.get_root(), Ventana) else None, s.app.programar(p))); s.tabs.set_selected_page(t); s._titulos(); GLib.idle_add(lambda: p.enfocar() and False); return p
+        s._preparar(p)
+        p._auto = 0; p.pausa = False; p.tardo = 0; p.hora = None; t = s.tabs.append(p); p.connect('notify::modificado', lambda p, _: (p.get_root()._titulos() if isinstance(p.get_root(), Ventana) else None, s.app.programar(p), s.app.vigilar(p))); s.tabs.set_selected_page(t); s._titulos(); GLib.idle_add(lambda: p.enfocar() and False); return p
 
     @staticmethod
     def _avisar_de(p): return lambda t: p.get_root().avisar(t) if p.get_root() else None
 
     @staticmethod
-    def _sello(r):
-        try: e = os.stat(r); return e.st_mtime_ns, e.st_size
-        except (OSError, TypeError): return None
+    def _preparar(p):
+        """Lo que la ventana anota en cada página para guardar en otro hilo y para las copias de respaldo."""
+        p.trabajo = None                 # 'guardar' o 'borrador' mientras otro hilo escribe
+        p.luego = {}                     # lo que espera a que termine
+        p.clave = uuid.uuid4().hex       # nombre de su copia de respaldo
+        p.respaldo, p.con_copia, p.tocada, p.tardo_copia = 0, False, 0, 0
+        p._vigila, p._falla_copia = 0, False
+        p.origen, p.sello_origen, p.riesgos_origen = None, None, []      # de un archivo recuperado
+        if isinstance(getattr(p, 'b', None), Gtk.TextBuffer):
+            p.b.connect('changed', lambda _: setattr(p, 'tocada', time.monotonic()))
+
+    _sello = staticmethod(guardado.sello)
 
     def _nombre(s, p): return os.path.basename(p.ruta) if p.ruta else (p.propuesto or {'.docx': 'Documento nuevo', '.xlsx': 'Hoja nueva', '.pptx': 'Presentación nueva'}[p.ext])
 
     def _titulos(s):
         for t in s.paginas():
-            p = t.get_child(); t.set_title(('• ' if p.modificado else '') + s._nombre(p))
+            p = t.get_child(); t.set_title(('• ' if p.modificado or p.trabajo == 'guardar' else '') + s._nombre(p))
         p = s.pag
-        s.titulo.set_title((('• ' if p.modificado else '') + s._nombre(p)) if p else 'Oficina'); s.titulo.set_subtitle(corta(os.path.dirname(p.ruta)) + (' · Guardado a las ' + p.hora if p.hora and not p.modificado else '') if p and p.ruta else 'Sin guardar' if p else ''); s.set_title(s._nombre(p) if p else 'Oficina')
+        s.titulo.set_title((('• ' if p.modificado or p.trabajo == 'guardar' else '') + s._nombre(p)) if p else 'Oficina'); s.titulo.set_subtitle('Guardando…' if p and p.trabajo == 'guardar' else 'Recuperado · Sin guardar' if p and p.origen else corta(os.path.dirname(p.ruta)) + (' · Guardado a las ' + p.hora if p.hora and not p.modificado else '') if p and p.ruta else 'Sin guardar' if p else ''); s.set_title(s._nombre(p) if p else 'Oficina')
 
     def _cambio(s):
         p = s.pag; s.pila.set_visible_child_name('tabs' if p else 'inicio'); s.fb.set_visible(bool(p)); s._titulos()
         for e in COLOR: (s.add_css_class if p and p.ext == e else s.remove_css_class)('color-' + e[1:])
         for n in ('guardar', 'guardar-como', 'pdf', 'imprimir', 'buscar', 'acercar', 'alejar', 'deshacer', 'rehacer', 'formato'): s.lookup_action(n).set_enabled(bool(p))
         s.lookup_action('presentar').set_enabled(bool(p) and p.ext == '.pptx')
+        s.lookup_action('reemplazar').set_enabled(hasattr(p, 'reemplazar'))
+        s._controles_busqueda()
         for n in ('doc', 'hoja', 'dia'): s.insert_action_group(n, p.grupos.get(n) if p else None)
         if p: GLib.idle_add(lambda: (p.enfocar() if p.get_root() else None) and False)
 
@@ -209,12 +227,49 @@ class Ventana(Adw.ApplicationWindow):
                 if t.get_child().ruta and os.path.realpath(t.get_child().ruta) == os.path.realpath(ruta): w.tabs.set_selected_page(t); w.present(); return
         if ext in OTROS: return s._convertir(ruta, OTROS[ext])
         if ext == '.csv': return s._abrir_csv(ruta)
-        try: p = crear(ext, ruta)
-        except ValueError as e: return s.avisar(str(e) if 'No sé' in str(e) else 'No se pudo abrir «%s»: el archivo está dañado o tiene contraseña' % os.path.basename(ruta))
-        except FileNotFoundError: return s.avisar('Ya no existe «%s»' % os.path.basename(ruta))
-        except PermissionError: return s.avisar('No tienes permiso para abrir «%s»' % os.path.basename(ruta))
-        except Exception: traceback.print_exc(); return s.avisar('No se pudo abrir «%s»: el archivo está dañado o tiene contraseña' % os.path.basename(ruta))
-        s.agregar(p, ruta); s.app.recordar(ruta)
+        real = os.path.realpath(ruta)
+        if real in s.app.abriendo: return
+        s.app.abriendo.add(real)
+        sello = s._sello(ruta)          # de antes de leer: si cambia mientras se lee, se nota al guardar
+
+        def bien(v, p):
+            s.app.abriendo.discard(real)
+            v.agregar(p, ruta)
+            p.sello = sello
+            s.app.recordar(ruta)
+
+        def mal(v, e):
+            s.app.abriendo.discard(real)
+            v.avisar(s._por_que_no_abre(e, os.path.basename(ruta)))
+        s._leer(ext, ruta, os.path.basename(ruta), bien, mal)
+
+    @staticmethod
+    def _por_que_no_abre(e, nombre):
+        if isinstance(e, ValueError) and 'No sé' in str(e): return str(e)
+        if isinstance(e, FileNotFoundError): return 'Ya no existe «%s»' % nombre
+        if isinstance(e, PermissionError): return 'No tienes permiso para abrir «%s»' % nombre
+        if not isinstance(e, ValueError): traceback.print_exception(e)
+        return 'No se pudo abrir «%s»: el archivo está dañado o tiene contraseña' % nombre
+
+    def _leer(s, ext, ruta, nombre, bien, mal):
+        """Arma la página de un archivo y llama bien(ventana, página) o mal(ventana, error). Las hojas grandes se leen en otro hilo."""
+        if ext not in ('.xlsx', '.xlsm') or not guardado.es_grande(ruta):
+            try: p = crear(ext, ruta)
+            except Exception as e: return mal(s, e)
+            return bien(s, p)
+        from libro import Libro
+        aviso = Adw.Toast(timeout=0, custom_title=caja(Gtk.Spinner(spinning=True), Gtk.Label(label='Abriendo «%s»…' % nombre, ellipsize=Pango.EllipsizeMode.MIDDLE), esp=10))
+        s.avisos.add_toast(aviso)
+
+        def fin(libro, error):
+            aviso.dismiss()
+            v = s.app.ventana() if s.cerrada else s          # la cerraron mientras se leía
+            if error is None:
+                try: p = crear(ext, ruta, libro)
+                except Exception as e: error = e
+            if error is not None: return mal(v, error)
+            bien(v, p)
+        guardado.en_otro_hilo(lambda: Libro(ruta), fin)
 
     def _falta_lo(s):
         """True si falta LibreOffice, después de explicar cómo instalarlo."""
@@ -292,7 +347,8 @@ class Ventana(Adw.ApplicationWindow):
         p = p or s.pag
         if not p: return
         p.confirmar()
-        if not p.ruta: return s.guardar_como(al, p)
+        if p.trabajo: p.luego['guardar', al] = lambda: s._ventana(p).guardar(al, p); return
+        if not p.ruta: return s._guardar_recuperado(al, p) if p.origen else s.guardar_como(al, p)
         if p.sello and s._sello(p.ruta) != p.sello and s._sello(p.ruta):
             return s._preguntar('El archivo cambió en el disco', 'Otro programa modificó «%s» después de abrirlo aquí. Si guardas, esos cambios se pierden.' % s._nombre(p), [('como', 'Guardar como…', 0), ('si', 'Reemplazar', 2)],
                                 lambda r: s.guardar_como(al, p) if r == 'como' else s._escribir(p, p.ruta, al) if r == 'si' else None)
@@ -309,26 +365,192 @@ class Ventana(Adw.ApplicationWindow):
             if n: d.set_response_appearance(k, Adw.ResponseAppearance.SUGGESTED if n == 1 else Adw.ResponseAppearance.DESTRUCTIVE)
         d.connect('response', lambda d, r: al(r)); d.present(s); return d
 
+    def _guardar_recuperado(s, al, p):
+        """Lo recuperado de un cierre anormal solo reemplaza a su archivo si el usuario lo decide aquí."""
+        if not os.path.exists(p.origen): return s.guardar_como(al, p)
+        t = 'Esto se recuperó de un cierre inesperado. El archivo original sigue como estaba en «%s».' % corta(p.origen)
+        if s._sello(p.origen) != p.sello_origen: t += '\n\nEse archivo cambió después de abrirlo; si lo reemplazas, esos cambios se pierden.'
+        if p.riesgos_origen: t += '\n\nEl original tiene contenido que no está en lo recuperado:\n\n• ' + '\n• '.join(p.riesgos_origen)
+        s._preguntar('¿Reemplazar el original?', t, [('si', 'Reemplazar', 2), ('como', 'Guardar como…', 1)],
+                     lambda r: s.guardar_como(al, p) if r == 'como' else s._escribir(p, p.origen, al) if r == 'si' else None)
+
+    def _ventana(s, p):
+        """La ventana donde está ahora la página: se pudo mover mientras otro hilo escribía."""
+        v = p.get_root()
+        return v if isinstance(v, Ventana) else s
+
     def _escribir(s, p, ruta, al=None):
-        try: p.guardar(ruta)
-        except PermissionError: return s.avisar('No tienes permiso para guardar ahí; usa «Guardar como»')
-        except OSError as e: return s.avisar('No se pudo guardar: ' + (e.strerror or str(e)))
-        except Exception as e: traceback.print_exc(); return s.avisar('No se pudo guardar (%s). El archivo anterior sigue intacto.' % type(e).__name__)
-        p.ruta, p.sello, p.pausa, p.hora = ruta, s._sello(ruta), False, time.strftime('%H:%M'); p.modificado = False; s._titulos(); s.app.recordar(ruta)
-        if al: al()
+        if p.trabajo: p.luego['escribir', ruta, al] = lambda: s._ventana(p)._escribir(p, ruta, al); return
+
+        def bien():
+            p.pausa = False
+            s.app.recordar(ruta)
+            s._ventana(p)._titulos()
+            if al: al()
+
+        def mal(e):
+            v = s._ventana(p)
+            if isinstance(e, guardado.CambioEnDisco):
+                if ruta == p.ruta: v.guardar(al, p)          # pregunta qué hacer
+                else: v.avisar('«%s» cambió mientras se guardaba. Guárdalo otra vez' % os.path.basename(ruta))
+            elif isinstance(e, PermissionError): v.avisar('No tienes permiso para guardar ahí; usa «Guardar como»')
+            elif isinstance(e, OSError): v.avisar('No se pudo guardar: ' + (e.strerror or str(e)))
+            else: traceback.print_exception(e); v.avisar('No se pudo guardar (%s). El archivo anterior sigue intacto.' % type(e).__name__)
+        s._grabar(p, ruta, bien, mal)
+
+    def _grabar(s, p, ruta, bien, mal):
+        """Guarda la página en `ruta`. Las hojas grandes se congelan aquí y se escriben en otro hilo."""
+        antes, t = s._sello(ruta), time.monotonic()
+        try:
+            foto = guardado.foto(p, ruta)
+            if foto is None: p.guardar(ruta)
+        except Exception as e: return mal(e)
+        p.tardo = time.monotonic() - t
+
+        def guardada(sello):
+            p.ruta, p.sello, p.hora, p.origen = ruta, sello, time.strftime('%H:%M'), None
+            s.app.quitar_copia(p)
+        if foto is None:
+            guardada(s._sello(ruta))
+            p.modificado = False
+            return bien()
+
+        def comprobar():
+            if guardado.sello(ruta) != antes: raise guardado.CambioEnDisco()
+
+        def escribir():
+            guardar_atomico(ruta, lambda f: (foto.escribir(f), comprobar()))
+            return guardado.sello(ruta)
+
+        def fin(sello, error):
+            p.trabajo = None
+            if isinstance(error, guardado.SoloAqui):
+                try:
+                    comprobar()
+                    t = time.monotonic()
+                    p.guardar(ruta)
+                    p.tardo, sello, error = time.monotonic() - t, guardado.sello(ruta), None
+                    p.modificado = False
+                except Exception as e: error = e
+            if error is None:
+                guardada(sello)
+                bien()
+                s.app.programar(p)          # lo que se cambió mientras se escribía
+            else:
+                p.modificado = True
+                mal(error)
+            s._sigue(p)
+        p.trabajo = 'guardar'
+        p.modificado = False                # lo que cambie desde aquí ya no va en la foto
+        s._ventana(p)._titulos()
+        guardado.en_otro_hilo(escribir, fin, esperar=True)
+
+    def _sigue(s, p):
+        """Atiende lo que esperaba a que el otro hilo terminara."""
+        s._ventana(p)._titulos()
+        espera, p.luego = p.luego, {}
+        for f in espera.values(): f()
 
     def autoguardar(s, p):
         """Guarda sin preguntar. Si hay algo que decidir, avisa una vez y espera a que se guarde a mano."""
-        def alto(t): p.pausa = True; s.avisar('Guardado automático en pausa en «%s»: %s' % (s._nombre(p), t))
+        def alto(t): p.pausa = True; s._ventana(p).avisar('Guardado automático en pausa en «%s»: %s' % (s._nombre(p), t))
         if s._sello(p.ruta) != p.sello: return alto('el archivo cambió o se movió. Guárdalo con ' + atajo('Ctrl+S'))
         if p.riesgos() and not p.avisado: return alto('tiene contenido que se perdería. Revísalo con ' + atajo('Ctrl+S'))
-        t = time.monotonic()
-        try: p.guardar(p.ruta)
-        except Exception as e: traceback.print_exc(); return alto(getattr(e, 'strerror', None) or 'no se pudo guardar')
-        p.tardo = time.monotonic() - t; p.sello, p.hora = s._sello(p.ruta), time.strftime('%H:%M'); p.modificado = False
+
+        def mal(e):
+            if isinstance(e, guardado.CambioEnDisco): return alto('el archivo cambió o se movió. Guárdalo con ' + atajo('Ctrl+S'))
+            traceback.print_exception(e)
+            alto(getattr(e, 'strerror', None) or 'no se pudo guardar')
+        s._grabar(p, p.ruta, s._titulos, mal)
+
+    def respaldar(s, p):
+        """Deja una copia para recuperarla si la app se cierra de golpe. No cambia la página: ni su archivo, ni su estado, ni su título."""
+        nombre = s._nombre(p)
+        ext = '.xlsm' if nombre.lower().endswith('.xlsm') else p.ext
+        datos = {'nombre': nombre if p.ruta or p.propuesto else None, 'ruta': p.ruta or p.origen, 'sello': p.sello if p.ruta else p.sello_origen,
+                 'riesgos': list(p.riesgos()) if p.ruta else p.riesgos_origen}
+        t = p.respaldo = time.monotonic()
+
+        def fin(_, error):
+            p.trabajo = None
+            if isinstance(error, guardado.SoloAqui):
+                try: guardar(p.guardar)
+                except Exception as e: error = e
+                else: error = None
+            if error is None: p.con_copia, p._falla_copia = True, False
+            else:
+                traceback.print_exception(error)
+                if not p._falla_copia: s._ventana(p).avisar('No se pudo hacer la copia de respaldo de «%s»: guárdalo para no perderlo' % nombre)
+                p._falla_copia = True
+            s._sigue(p)
+        try:
+            guardar = s.app.borradores.preparar(p.clave, ext, datos)
+            foto = guardado.foto(p, 'copia' + ext)
+            if foto is None: guardar(p.guardar)
+        except Exception as e: return fin(None, e)
+        finally: p.tardo_copia = time.monotonic() - t
+        if foto is None: return fin(None, None)
+        p.trabajo = 'borrador'
+        guardado.en_otro_hilo(lambda: guardar(lambda f: guardar_atomico(f, foto.escribir)), fin, esperar=True)
+
+    # ----- recuperar -----
+    def ofrecer_borradores(s, bs):
+        """Pregunta qué hacer con las copias de un cierre anormal. Lo que no se elige se conserva."""
+        filas = []
+        g = Adw.PreferencesGroup()
+        for b in bs:
+            f = Adw.SwitchRow(title=GLib.markup_escape_text(s._nombre_copia(b)), active=True)
+            cuando = time.strftime('%d/%m/%Y a las %H:%M', time.localtime(b.hora))
+            f.set_subtitle(GLib.markup_escape_text('Copia del %s\n%s' % (cuando, 'De ' + corta(b.ruta) if b.ruta else 'Nunca se guardó con nombre')))
+            g.add(f)
+            filas.append((f, b))
+        d = Adw.AlertDialog(heading='Oficina se cerró sin guardar',
+                            body='Estas copias tienen cambios que no se guardaron. Recuperarlas no toca los archivos originales. Lo que apagues se conserva para la próxima vez.')
+        d.set_extra_child(Gtk.ScrolledWindow(child=g, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, max_content_height=300))
+        if hasattr(d, 'set_prefer_wide_layout'): d.set_prefer_wide_layout(True)          # libadwaita 1.6
+        d.filas = [f for f, _ in filas]
+        for k, t in (('no', 'Más tarde'), ('tirar', 'Descartar'), ('si', 'Recuperar')): d.add_response(k, t)
+        d.set_close_response('no')
+        d.set_default_response('si')
+        d.set_response_appearance('tirar', Adw.ResponseAppearance.DESTRUCTIVE)
+        d.set_response_appearance('si', Adw.ResponseAppearance.SUGGESTED)
+
+        def activas(*_):
+            for k in ('tirar', 'si'): d.set_response_enabled(k, any(f.get_active() for f, _ in filas))
+        for f, _ in filas: f.connect('notify::active', activas)
+
+        def listo(_, r):
+            for f, b in filas:
+                if r == 'no' or not f.get_active(): continue
+                if r == 'si': s.recuperar(b)
+                else: s.app.borradores.descartar(b)
+        d.connect('response', listo)
+        d.present(s)
+        return d
+
+    @staticmethod
+    def _nombre_copia(b): return b.nombre or {'.docx': 'Documento nuevo', '.pptx': 'Presentación nueva'}.get(b.ext, 'Hoja nueva')
+
+    def recuperar(s, b):
+        """Abre una copia como página sin guardar. Si no se puede, la conserva."""
+        nombre = s._nombre_copia(b)
+
+        def bien(v, p):
+            v.agregar(p, None, b.nombre)
+            p.origen, p.sello_origen, p.riesgos_origen = b.ruta, b.sello, b.riesgos
+            try: s.app.borradores.adoptar(b)
+            except OSError: traceback.print_exc()          # se queda donde estaba; esta sesión hará otra
+            else: p.clave, p.con_copia = b.clave, True
+            p.modificado = True
+            v._titulos()
+
+        def mal(v, e):
+            traceback.print_exception(e)
+            v._preguntar('No se pudo recuperar «%s»' % nombre, 'La copia no se borró. Está en:\n\n%s' % corta(b.archivo), [], lambda r: None).set_response_label('no', 'Entendido')
+        s._leer(b.ext, b.archivo, nombre, bien, mal)
 
     def tiempo_guardado(s):
-        a = s.app; on, seg = a.auto(); enmin = seg >= 60 and seg % 60 == 0; g = Adw.PreferencesGroup(description='Se guardan solos los archivos que ya tienen nombre. Los nuevos, desde la primera vez que los guardes.')
+        a = s.app; on, seg = a.auto(); enmin = seg >= 60 and seg % 60 == 0; g = Adw.PreferencesGroup(description='Se guardan solos los archivos que ya tienen nombre. Los nuevos, desde la primera vez que los guardes; antes de eso, y si lo apagas, solo se hace una copia de respaldo por si la app se cierra de golpe.')
         sw = Adw.SwitchRow(title='Guardar automáticamente', active=on); n = Adw.SpinRow.new_with_range(1, 60, 1); n.set_title('Guardar cada'); u = Adw.ComboRow(title='Unidad', model=Gtk.StringList.new(['segundos', 'minutos']))
         def limites(): m = u.get_selected() == 1; x = n.get_adjustment(); x.set_lower(1 if m else 5); x.set_upper(60 if m else 300); x.set_step_increment(1 if m else 5)
         def cambia(*_): limites(); n.set_sensitive(sw.get_active()); u.set_sensitive(sw.get_active()); a.poner_auto(sw.get_active(), int(n.get_value()) * (60 if u.get_selected() else 1))
@@ -337,7 +559,8 @@ class Ventana(Adw.ApplicationWindow):
         p = Adw.PreferencesPage(); p.add(g); d = Adw.PreferencesDialog(title='Guardado automático', content_width=420, content_height=340); d.add(p); d.filas = sw, n, u; d.present(s); return d
 
     def _elegir(s, nombre, ext, al, p):
-        carpeta = os.path.dirname(p.ruta) if p.ruta else GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOCUMENTS)
+        carpeta = os.path.dirname(p.ruta or p.origen or '')
+        if not os.path.isdir(carpeta): carpeta = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOCUMENTS)
         def listo(f):
             if not f: return s.avisar('Elige una carpeta de este equipo')
             if os.path.splitext(f)[1].lower() != ext:
@@ -391,15 +614,35 @@ class Ventana(Adw.ApplicationWindow):
     # ----- cerrar -----
     def _preguntar_cierre(s, p, seguir, no=lambda: None):
         def r(x):
-            if x == 'tirar': seguir()
-            elif x == 'guardar': no(); s.guardar(seguir, p)
-            else: no()
+            if x == 'tirar': p.cerrando = True; seguir()
+            elif x == 'guardar':
+                marcadas = s._desmarcar()          # si no se llega a guardar, nada queda dado por descartado
+                no(); s.guardar(lambda: ([setattr(q, 'cerrando', True) for q in marcadas], seguir()), p)
+            else: s._desmarcar(); no()
         s._preguntar('¿Guardar los cambios?', '«%s» tiene cambios sin guardar. Si no los guardas, se pierden.' % s._nombre(p), [('tirar', 'Descartar', 2), ('guardar', 'Guardar', 1)], r)
+
+    def _desmarcar(s):
+        """Olvida qué pestañas se aceptó descartar en un cierre que no siguió."""
+        l = [t.get_child() for t in s.paginas() if getattr(t.get_child(), 'cerrando', False)]
+        for p in l: p.cerrando = False
+        return l
+
+    def _espera(s, p, clave, f):
+        """Si otro hilo está escribiendo la página, deja f() para cuando termine."""
+        if not p.trabajo: return False
+        if clave not in p.luego: s.avisar('Terminando de guardar «%s»…' % s._nombre(p))
+        p.luego[clave] = f
+        return True
 
     def _cerrar_pagina(s, v, t):
         p = t.get_child(); p.confirmar()
-        if not p.modificado or getattr(p, 'cerrando', False): v.close_page_finish(t, True); return True
-        v.close_page_finish(t, False); s._preguntar_cierre(p, lambda: (setattr(p, 'cerrando', True), v.close_page(t))); return True
+
+        def otra_vez():
+            w = p.get_root()
+            if isinstance(w, Ventana): w.tabs.close_page(w.tabs.get_page(p))
+        if s._espera(p, 'cerrar', otra_vez): v.close_page_finish(t, False); return True
+        if not p.modificado or getattr(p, 'cerrando', False): s.app.quitar_copia(p); v.close_page_finish(t, True); return True
+        v.close_page_finish(t, False); s._preguntar_cierre(p, lambda: v.close_page(t)); return True
 
     def cerrar_pestana(s):
         t = s.tabs.get_selected_page()
@@ -409,7 +652,10 @@ class Ventana(Adw.ApplicationWindow):
     def _cerrar_ventana(s, *_):
         for t in s.paginas():
             p = t.get_child(); p.confirmar()
-            if p.modificado and not getattr(p, 'cerrando', False): s.tabs.set_selected_page(t); s._preguntar_cierre(p, lambda: (setattr(p, 'cerrando', True), s.close())); return True
+            if s._espera(p, 'cerrar-ventana', s.close): return True
+            if p.modificado and not getattr(p, 'cerrando', False): s.tabs.set_selected_page(t); s._preguntar_cierre(p, s.close); return True
+        for t in s.paginas(): s.app.quitar_copia(t.get_child())
+        s.cerrada = True
         return False
 
     # ----- varios -----
@@ -420,11 +666,20 @@ class Ventana(Adw.ApplicationWindow):
         r = p.buscar(s.busca.get_text(), d); (s.busca.add_css_class if r is False else s.busca.remove_css_class)('error'); c = getattr(p, 'cuantos', None); s.cuenta.set_label('%d de %d' % c if c and s.busca.get_text() else '')
 
     def _reemplazar(s, todo):
+        if not hasattr(s.pag, 'reemplazar'): return
         n = s.pag.reemplazar(s.busca.get_text(), s.cambia.get_text(), todo); s._buscar(0)
         if todo: s.avisar('1 cambio hecho' if n == 1 else '%d cambios hechos' % n)
 
+    def _controles_busqueda(s):
+        """Mayúsculas, palabra completa y reemplazar solo salen en las páginas que los usan."""
+        si = hasattr(s.pag, 'reemplazar')
+        for w in (s.ver_r, s.mayus, s.palabra): w.set_visible(si)
+        s.fila_r.set_visible(si and s.ver_r.get_active())
+        return si
+
     def abrir_busqueda(s, reemplazar=False):
-        si = hasattr(s.pag, 'reemplazar'); [w.set_visible(si) for w in (s.ver_r, s.mayus, s.palabra)]; s.ver_r.set_active(si and (reemplazar or s.ver_r.get_active() and s.barra_b.get_search_mode())); s.cuenta.set_label(''); s.barra_b.set_search_mode(True); s.busca.grab_focus(); s.busca.select_region(0, -1)
+        if not s.pag: return
+        si = s._controles_busqueda(); s.ver_r.set_active(si and (reemplazar or s.ver_r.get_active() and s.barra_b.get_search_mode())); s.cuenta.set_label(''); s.barra_b.set_search_mode(True); s.busca.grab_focus(); s.busca.select_region(0, -1)
 
     def _ver_barra(s):
         v = s.fb.get_active(); s.app.ajustes(barra=v)
@@ -470,9 +725,10 @@ class Ventana(Adw.ApplicationWindow):
 
     def atajos(s):
         g = Gtk.Grid(column_spacing=24, row_spacing=8, margin_top=18, margin_bottom=24, margin_start=24, margin_end=24)
-        for i, (a, t) in enumerate((('Ctrl+O', 'Abrir'), ('Ctrl+S', 'Guardar'), ('Ctrl+Shift+S', 'Guardar como'), ('Ctrl+T', 'Pestaña nueva del mismo tipo'), ('Ctrl+N', 'Ventana nueva'), ('Ctrl+W · Ctrl+Q', 'Cerrar pestaña · Salir'), ('Ctrl+Z · Ctrl+Shift+Z', 'Deshacer · Rehacer'), ('Ctrl+F', 'Buscar'), ('Ctrl+P', 'Imprimir'), ('F10', 'Mostrar u ocultar la barra de formato'),
-                ('Ctrl+B · I · U', 'Negrita · Cursiva · Subrayado'), ('Ctrl+Alt+0 a 3', 'Texto normal o título 1 a 3'), ('Ctrl+H · Ctrl+K', 'Documento: reemplazar · enlace'), ('Ctrl+Shift+L · E · R · J', 'Documento: alinear'), ('Ctrl+Shift+7 · 8 · 9', 'Documento: listas'), ('Ctrl+Shift+V', 'Documento: pegar sin formato'), ('Ctrl+] · Ctrl+[', 'Letra más grande · más chica'), ('Ctrl++ · Ctrl+−', 'Acercar · Alejar'), ('F2 · Ctrl+D', 'Hoja: editar celda · rellenar hacia abajo'), ('F5', 'Presentar'))):
+        for i, (a, t) in enumerate((('Ctrl+O', 'Abrir'), ('Ctrl+S', 'Guardar'), ('Ctrl+Shift+S', 'Guardar como'), ('Ctrl+T', 'Pestaña nueva del mismo tipo'), ('Ctrl+N', 'Ventana nueva'), ('Ctrl+W · Ctrl+Q', 'Cerrar pestaña · Salir'), ('Ctrl+Z · Ctrl+Shift+Z', 'Deshacer · Rehacer'), ('Ctrl+F · Ctrl+H', 'Buscar · Buscar y reemplazar'), ('Ctrl+P', 'Imprimir'), ('F10', 'Mostrar u ocultar la barra de formato'), (sistema.TEXTO_CONFIGURACION, 'Configuración'),
+                ('Ctrl+B · I · U', 'Negrita · Cursiva · Subrayado'), ('Ctrl+Alt+0 a 3', 'Texto normal o título 1 a 3'), ('Ctrl+K', 'Documento y hoja: enlace'), ('Ctrl+. · ' + sistema.TEXTO_SUBINDICE, 'Documento: superíndice · subíndice'), ('Ctrl+Shift+L · E · R · J', 'Documento: alinear'), ('Ctrl+Shift+7 · 8 · 9', 'Documento: listas'), ('Ctrl+Shift+V', 'Documento: pegar sin formato'), ('Ctrl+] · Ctrl+[', 'Letra más grande · más chica'), ('Ctrl++ · Ctrl+−', 'Acercar · Alejar'), ('F2 · Ctrl+D', 'Hoja: editar celda · rellenar hacia abajo'), ('F5', 'Presentar'))):
             l = Gtk.Label(label=atajo(a), xalign=0); l.add_css_class('dim-label'); g.attach(l, 0, i, 1, 1); g.attach(Gtk.Label(label=t, xalign=0), 1, i, 1, 1)
+        g = Gtk.ScrolledWindow(child=g, hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, propagate_natural_width=True)
         v = Adw.ToolbarView(content=g); v.add_top_bar(Adw.HeaderBar()); Adw.Dialog(title='Atajos de teclado', child=v).present(s)
 
     def configuracion(s):
@@ -536,6 +792,7 @@ class Ventana(Adw.ApplicationWindow):
 class App(Adw.Application):
     def __init__(s, flags=Gio.ApplicationFlags.HANDLES_OPEN):
         super().__init__(application_id=ID, flags=flags); s.archivo_rec = os.path.join(DATOS, 'recientes.json')
+        s.abriendo = set(); s.borradores = borradores.Borradores(os.path.join(DATOS, 'borradores')); s._ofrecido = False
 
     def do_startup(s):
         Adw.Application.do_startup(s)
@@ -551,12 +808,12 @@ class App(Adw.Application):
         estilo.connect('notify::dark', lambda *_: s._actualizar_acentos())
         Gtk.Window.set_default_icon_name(ID)
         Gtk.IconTheme.get_for_display(pantalla).add_search_path(os.path.join(AQUI, 'iconos'))
-        for a, k in {'abrir': '<Ctrl>o', 'guardar': '<Ctrl>s', 'guardar-como': '<Ctrl><Shift>s', 'nueva-pestana': '<Ctrl>t', 'ventana': '<Ctrl>n', 'cerrar': '<Ctrl>w', 'deshacer': '<Ctrl>z', 'rehacer': ['<Ctrl><Shift>z', '<Ctrl>y'], 'buscar': '<Ctrl>f', 'imprimir': '<Ctrl>p', 'formato': 'F10', 'presentar': 'F5', 'acercar': ['<Ctrl>plus', '<Ctrl>equal', '<Ctrl>KP_Add'],
+        for a, k in {'abrir': '<Ctrl>o', 'guardar': '<Ctrl>s', 'guardar-como': '<Ctrl><Shift>s', 'nueva-pestana': '<Ctrl>t', 'ventana': '<Ctrl>n', 'cerrar': '<Ctrl>w', 'deshacer': '<Ctrl>z', 'rehacer': ['<Ctrl><Shift>z', '<Ctrl>y'], 'buscar': '<Ctrl>f', 'reemplazar': '<Ctrl>h', 'imprimir': '<Ctrl>p', 'formato': 'F10', 'presentar': 'F5', 'acercar': ['<Ctrl>plus', '<Ctrl>equal', '<Ctrl>KP_Add'],
                      'alejar': ['<Ctrl>minus', '<Ctrl>KP_Subtract'], 'zoom0': '<Ctrl>0', 'f-b': '<Ctrl>b', 'f-i': '<Ctrl>i', 'f-u': '<Ctrl>u', 'f-mas': '<Ctrl>bracketright', 'f-menos': '<Ctrl>bracketleft', **{'f-estilo%d' % i: ['<Ctrl><Alt>%d' % i, '<Ctrl><Shift>F%d' % (i + 1)] for i in range(4)}}.items(): s.set_accels_for_action('win.' + a, [sistema.tecla(x) for x in (k if isinstance(k, list) else [k])])
         for g, l in (('doc', ATAJOS_DOC), ('hoja', ATAJOS_HOJA), ('dia', ATAJOS_DIA)):
             for a, k in l.items(): s.set_accels_for_action(g + '.' + a, [sistema.tecla(x) for x in (k if isinstance(k, list) else [k])])
         s.set_accels_for_action('app.quit', [sistema.tecla('<Ctrl>q')])
-        s.set_accels_for_action('win.configuracion', [sistema.tecla('<Ctrl>comma')])
+        s.set_accels_for_action('win.configuracion', [sistema.tecla(sistema.CONFIGURACION)])
         for n, f in (('quit', s.salir), ('about', lambda: isinstance(s.get_active_window(), Ventana) and s.get_active_window().acerca())): x = Gio.SimpleAction.new(n, None); x.connect('activate', lambda *_, f=f: f()); s.add_action(x)
 
     def salir(s):
@@ -564,10 +821,24 @@ class App(Adw.Application):
         for w in s.get_windows(): w.close()
 
     def ventana(s): w = Ventana(s); w.present(); return w
-    def do_activate(s): s.ventana()
+    def do_activate(s): s._ofrecer(s.ventana())
+
+    def _ofrecer(s, v):
+        """Una vez por arranque, muestra lo que quedó de un cierre anormal."""
+        if s._ofrecido or not v: return
+        s._ofrecido = True
+        try: bs = s.borradores.huerfanos()
+        except OSError: traceback.print_exc(); return
+        if bs: v.ofrecer_borradores(bs)
+
+    def do_shutdown(s):
+        s.borradores.cerrar()
+        Adw.Application.do_shutdown(s)
+
     def do_open(s, fs, n, h):
         w = s.get_active_window(); w = w if isinstance(w, Ventana) else s.ventana(); w.present()
         for f in fs: w.abrir_ruta(f.get_path())
+        s._ofrecer(w)
 
     def apariencia(s):
         ajustes = s.ajustes()
@@ -608,7 +879,7 @@ class App(Adw.Application):
     # ----- guardado automático -----
     ultimo = 0
     def toque(s, e):
-        if e is not None and e.get_event_type() in (Gdk.EventType.KEY_PRESS, Gdk.EventType.BUTTON_PRESS): s.ultimo = time.monotonic()
+        if e is not None and e.get_event_type() in (Gdk.EventType.KEY_PRESS, Gdk.EventType.BUTTON_PRESS, Gdk.EventType.TOUCH_BEGIN): s.ultimo = time.monotonic()
         return False
 
     def auto(s):
@@ -626,18 +897,56 @@ class App(Adw.Application):
                 s.programar(p)
 
     def programar(s, p):
-        """Cuenta el tiempo desde el primer cambio sin guardar."""
+        """Cuenta el tiempo desde el primer cambio sin guardar. Si guardar detiene la interfaz, lo espacia para que no pase de un 5 % del tiempo."""
         on, seg = s.auto() if p.modificado and not p._auto and not p.pausa and p.ruta else (False, 0)
+        seg = max(seg, round(p.tardo * 20))
         if on: p._vence = time.monotonic() + seg; p._auto = GLib.timeout_add(seg * 1000, s._toca, p)
 
     def _toca(s, p):
         p._auto = 0; v = p.get_root()
         if not isinstance(v, Ventana) or not p.modificado or not p.ruta or p.pausa: return False
+        if p.trabajo: p._auto = GLib.timeout_add(1000, s._toca, p); return False
         ahora = time.monotonic(); quieto = ahora - s.ultimo; pausa = 5 if p.tardo > .7 else 1.2
         if p.editando() and p.ext == '.pptx' and quieto > 10: p.confirmar()          # texto de diapositiva abierto y olvidado
         if p.editando() or quieto < pausa and ahora - p._vence < 60: p._auto = GLib.timeout_add(1000, s._toca, p)      # espera una pausa al escribir
         else: v.autoguardar(p)
         return False
+
+    # ----- copias de respaldo -----
+    CADA = 15            # segundos entre copias de una misma página
+
+    def vigilar(s, p):
+        """Revisa la página cada par de segundos mientras tenga cambios sin guardar."""
+        p.tocada = time.monotonic()
+        if not p.modificado: return
+        p.respaldo = p.respaldo or p.tocada
+        if not p._vigila: p._vigila = GLib.timeout_add_seconds(2, s._vigila, p)
+
+    def _vigila(s, p):
+        if not p.modificado or getattr(p, 'cerrando', False):
+            p._vigila = 0
+            return False
+        v = p.get_root()
+        if isinstance(v, Ventana) and not p.trabajo and (not p.ruta or p.pausa or not s.auto()[0]) and s._toca_copia(p):
+            v.respaldar(p)
+        return True
+
+    def _toca_copia(s, p):
+        ahora = time.monotonic()
+        desde = ahora - p.respaldo
+        if desde < max(s.CADA, p.tardo_copia * 20): return False
+        quieto = ahora - s.ultimo
+        if p.con_copia and max(p.tocada, s.ultimo) < p.respaldo - 5 and desde < 300: return False      # no ha cambiado
+        if quieto < (5 if p.tardo_copia > .7 else 1.2) and desde < 60: return False                   # espera una pausa al escribir
+        if p.editando() and p.ext == '.pptx':          # el texto abierto en una diapositiva no está en el archivo hasta que se cierra
+            if quieto > 10: p.confirmar()
+            elif desde < 60: return False
+        return True
+
+    def quitar_copia(s, p):
+        """La página ya se guardó, o se cerró descartando sus cambios."""
+        s.borradores.borrar(p.clave)
+        p.con_copia, p.respaldo = False, 0
 
     def ajustes(s, **k):
         f = os.path.join(DATOS, 'ajustes.json')

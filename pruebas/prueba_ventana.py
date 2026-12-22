@@ -506,11 +506,37 @@ def atajos(v):
     """Atajos de hoja y diapositivas: cada tecla llega a su acción, no choca con las de la ventana y la acción hace lo que dice."""
     app, errores = v.get_application(), []
     gancho = sys.excepthook; sys.excepthook = lambda *e: (errores.append(e), traceback.print_exception(*e))
-    for g, l in (('hoja', ATAJOS_HOJA), ('dia', ATAJOS_DIA)):
+    for g, l in (('doc', ATAJOS_DOC), ('hoja', ATAJOS_HOJA), ('dia', ATAJOS_DIA)):
         for a, k in l.items():
             for x in (k if isinstance(k, list) else [k]):
                 hay = app.get_actions_for_accel(sistema.tecla(x)); assert Gio.Action.print_detailed_name(*Gio.Action.parse_detailed_name(g + '.' + a)[-2:]) in hay, (x, hay)
                 assert not [h for h in hay if h.split('.')[0] in ('win', 'app')], (x, hay)
+    # Entre todos los grupos: win y app siempre valen; de doc, hoja y dia solo hay uno a la vez
+    usos = {}
+    for a in app.list_action_descriptions():
+        for x in app.get_accels_for_action(a): usos.setdefault(tuple(Gtk.accelerator_parse(x)[-2:]), []).append(a)
+    for k, l in usos.items():
+        gs = [a.split('.')[0] for a in l]
+        assert len(gs) == len(set(gs)) and (len(gs) == 1 or not {'win', 'app'} & set(gs)), (Gtk.accelerator_name(*k), l)
+    assert app.get_actions_for_accel(sistema.tecla(sistema.CONFIGURACION)) == ['win.configuracion'] and app.get_actions_for_accel(sistema.tecla(sistema.SUBINDICE)) == ['doc.sub']
+    otras = quietas(v); v.atajos(); yield; yield; captura(v, 'a-atajos'); v.get_visible_dialog().close(); yield
+    v.nuevo('docx'); yield; p = v.pag; p.b.insert_at_cursor('uno dos uno'); p.b.select_range(p.b.get_start_iter(), p.b.get_iter_at_offset(3))
+    v.activate_action('doc.sub', None); yield; assert p.lineas()[0].segs[0][1].count('subscript') == 1, p.lineas()[0].segs
+    v.activate_action('win.reemplazar', None); yield; assert v.barra_b.get_search_mode() and v.fila_r.get_mapped() and v.mayus.get_mapped()
+    v.busca.set_text('UNO'); v.cambia.set_text('tres'); v._reemplazar(True); assert p.lineas()[0].texto == 'tres dos tres', p.lineas()[0].texto
+
+    class Sin(Pagina):          # una página que solo sabe buscar
+        ext = '.xlsx'
+        def buscar(s, t, d=1): return True
+        def enfocar(s): pass
+    class Con(Sin):
+        def __init__(s): super().__init__(); s.busca_op = {'mayus': False, 'palabra': False}; s.pedidos = []
+        def reemplazar(s, t, nuevo, todo=False): s.pedidos.append((t, nuevo, todo, dict(s.busca_op))); return 2
+    v.agregar(Sin()); yield; assert not v.fila_r.get_mapped() and not v.mayus.get_mapped() and not v.lookup_action('reemplazar').get_enabled()
+    q = v.agregar(Con()); yield; v.barra_b.set_search_mode(False); v.activate_action('win.reemplazar', None); yield; assert v.fila_r.get_mapped() and v.palabra.get_mapped()
+    v.busca.set_text('a'); v.cambia.set_text('b'); v.mayus.set_active(True); v._reemplazar(True); assert q.pedidos == [('a', 'b', True, {'mayus': True, 'palabra': False})], q.pedidos
+    v.mayus.set_active(False); v.ver_r.set_active(False); v.barra_b.set_search_mode(False)
+    cierra(v, otras); yield
     v.set_default_size(1500, 760); v.nuevo('xlsx'); yield; yield; p = v.pag; c = lambda f, k: p.h.cell(row=f, column=k).value
     p.escribir((1, 1), '5'); p.r.ir(1, 1); p.activate_action('hoja.masfila', None); assert c(2, 1) == 5, c(2, 1)
     p.r.ir(2, 1); p.activate_action('hoja.mascol', None); assert c(2, 2) == 5
@@ -565,6 +591,129 @@ def dialogos(v):
     assert len(v.paginas()) == n + 1 and v.pag.ruta == f
     elegir.PROPIO, sistema.soffice = antes, soffice
 
+def quietas(v):
+    """Las pestañas de otras partes: ya sin cambios ni copias de respaldo."""
+    l = [t.get_child() for t in v.paginas()]
+    for p in l: p.modificado = False; v.app.quitar_copia(p)
+    return l
+
+
+def cierra(v, menos):
+    for t in v.paginas():
+        if t.get_child() not in menos: t.get_child().modificado = False; v.tabs.close_page(t)
+
+
+def angosta(v):
+    """Un menú que no cabe en la barra se abre igual con su atajo; el aviso de F10 solo sale con la barra oculta."""
+    v.set_default_size(420, 700); dichos, ocultos, otras = [], [], quietas(v)
+    for e, g, m in (('xlsx', 'hoja', 'borde'), ('xlsx', 'hoja', 'num'), ('pptx', 'dia', 'fondo'), ('pptx', 'dia', 'trans')):
+        if not v.pag or v.pag in otras or v.pag.ext[1:] != e: v.nuevo(e); yield; yield; yield
+        p = v.pag; b = p.barra_f.p[m]; p.avisar = dichos.append
+        fuera = not b.get_visible(); ocultos.append(fuera); v.activate_action(g + '.menu', GLib.Variant('s', m)); yield; yield
+        assert b.get_popover().get_mapped() and not dichos, (m, fuera, dichos); captura(v, 'n-angosta-' + m)
+        b.get_popover().popdown(); yield; yield; assert b.get_visible() != fuera and p.barra_f.temporal is None, (m, fuera)
+    assert any(ocultos), 'la ventana no era angosta'
+    v.fb.set_active(False); yield; v.activate_action('dia.menu', GLib.Variant('s', 'fondo')); yield; assert len(dichos) == 1 and 'F10' in dichos[0], dichos
+    v.fb.set_active(True); yield; cierra(v, otras)
+    v.set_default_size(920, 720); yield
+
+
+CAIDA = '''
+import os, sys, signal, time
+sys.path[:0] = [%r]
+import oficina as O
+from comun import *
+from gi.repository import Gio, GLib
+O.App.CADA = 1
+app = O.App(Gio.ApplicationFlags.NON_UNIQUE); O.App.do_activate = lambda s: None
+def escribe(p, t): p.b.begin_user_action(); p.b.insert_at_cursor(t); p.b.end_user_action()
+def inicio(a):
+    v = O.Ventana(app); v.present(); v.app.ajustes(auto=False)
+    v.nuevo('docx'); escribe(v.pag, 'Carta sin nombre'); v.abrir_ruta(sys.argv[1]); escribe(v.pag, 'CAMBIO '); v.nuevo('pptx'); q = v.pag
+    q.lz.sel = q.dia.shapes[0].shape_id; q.lz.escribir('Lámina'); q.lz.terminar()
+    antes = [(t.get_child().ruta, t.get_child().modificado, t.get_title()) for t in v.paginas()]
+    def mira():
+        if not all(t.get_child().con_copia for t in v.paginas()): return True
+        assert antes == [(t.get_child().ruta, t.get_child().modificado, t.get_title()) for t in v.paginas()], 'la copia cambió la página'
+        print('listo', flush=True); os.kill(os.getpid(), signal.SIGKILL)
+    GLib.timeout_add(200, mira)
+app.connect('activate', inicio); app.run([])
+'''
+
+
+def respaldo(v):
+    """Un cierre de golpe: se ofrece lo que quedó, recuperar no toca el original y nada se borra sin decidirlo."""
+    import docx, subprocess, stat
+    otras = quietas(v); a = v.app; f = os.path.join(tmp, 'con-nombre.docx'); d = docx.Document(); d.add_paragraph('original'); d.save(f); original = open(f, 'rb').read()
+    h = subprocess.Popen([sys.executable, '-c', CAIDA % os.path.dirname(AQUI), f], stdout=subprocess.PIPE, text=True); fin = time.time() + 60
+    while h.poll() is None and time.time() < fin: yield
+    assert h.stdout.read().strip() == 'listo' and h.returncode == -9, h.returncode
+    copias = lambda: sorted(n for c, _, l in os.walk(a.borradores.raiz) for n in l if n.endswith(('.docx', '.xlsx', '.pptx')))
+    assert len(copias()) == 3, copias()
+    malo = O.borradores.Borradores(a.borradores.raiz)
+    def roto(x):
+        with open(x, 'w') as z: z.write('no es un archivo')
+    malo.preparar('roto', '.xlsx', {'nombre': 'rota.xlsx'})(roto); os.close(malo._vivo)
+    dial = []; ofrecer = v.ofrecer_borradores; v.ofrecer_borradores = lambda bs: dial.append((ofrecer(bs), bs)); ventana, a.ventana = a.ventana, lambda: v; O.App.do_activate(a); O.App.do_activate(a); a.ventana = ventana; yield; yield
+    assert len(dial) == 1 and len(dial[0][1]) == 4, dial; d, bs = dial[0]; captura(v, 'r-recuperar')
+    d.set_close_response('no'); d.close(); yield; yield; assert len(copias()) == 4 and len(v.paginas()) == len(otras), 'dejarlo para después borró algo'
+    d = ofrecer(a.borradores.huerfanos()); yield
+    for x in d.filas: x.set_active('Presentación' not in x.get_title())
+    d.emit('response', 'si'); d.force_close(); yield; yield
+    ps = {v._nombre(t.get_child()): t.get_child() for t in v.paginas() if t.get_child() not in otras}; assert set(ps) == {'Documento nuevo', 'con-nombre.docx'}, ps
+    p = ps['con-nombre.docx']; assert p.modificado and p.ruta is None and p.origen == f and p.lineas()[0].texto == 'CAMBIO original' and 'Carta sin nombre' in ps['Documento nuevo'].lineas()[0].texto
+    assert open(f, 'rb').read() == original and len(copias()) == 4, copias(); aviso = v.get_visible_dialog(); assert 'rota.xlsx' in aviso.get_heading(), aviso.get_heading(); yield; captura(v, 'r-no-abre'); aviso.force_close(); yield
+    assert [b.nombre for b in a.borradores.huerfanos()].count('rota.xlsx') == 1 and len(a.borradores.huerfanos()) == 2
+    for c, _, l in os.walk(a.borradores.raiz): assert stat.S_IMODE(os.stat(c).st_mode) == 0o700 and all(stat.S_IMODE(os.stat(os.path.join(c, n)).st_mode) == 0o600 for n in l), l
+    v.guardar(None, p); yield; q = v.get_visible_dialog(); assert 'original' in q.get_heading(); captura(v, 'r-reemplazar'); q.force_close(); q.emit('response', 'no'); yield; assert open(f, 'rb').read() == original and p.modificado
+    v.guardar(None, p); yield; q = v.get_visible_dialog(); q.emit('response', 'si'); q.force_close(); yield; assert docx.Document(f).paragraphs[0].text == 'CAMBIO original' and p.ruta == f and not p.modificado and p.origen is None and len(copias()) == 3
+    n = ps['Documento nuevo']; assert n.con_copia; v.tabs.close_page(v.tabs.get_page(n)); yield; assert len(copias()) == 3; q = v.get_visible_dialog(); q.emit('response', 'tirar'); q.force_close(); yield; assert len(copias()) == 2, 'descartar al cerrar no quitó la copia'
+    for b in a.borradores.huerfanos(): a.borradores.descartar(b)
+    assert not copias()
+    # con nombre y autoguardado activo no hace falta copia; en pausa o apagado, sí. Guardar la quita.
+    a.CADA = 1; a.poner_auto(True, 300); w = lambda t: (p.b.begin_user_action(), p.b.insert_at_cursor(t), p.b.end_user_action()); fin = time.time() + 4; w('x')
+    while time.time() < fin: yield
+    assert not p.con_copia and not copias(); p.pausa = True; fin = time.time() + 9
+    while not p.con_copia and time.time() < fin: yield
+    assert p.con_copia and copias() == [p.clave + '.docx'] and p.modificado and p.ruta == f; t = p.respaldo; v.guardar(None, p); yield; assert not p.modificado and not copias()
+    del a.CADA; a.poner_auto(True, 30); v.tabs.close_page(v.tabs.get_page(p)); yield
+
+
+def grandes(v):
+    """Hojas grandes: se leen y se escriben en otro hilo, y se conservan las garantías de siempre."""
+    import openpyxl, guardado, threading
+    quietas(v); w = openpyxl.Workbook(); h = w.active; f = os.path.join(tmp, 'grande.xlsx')
+    for i in range(1, 6001): h.append([i, 'Producto %d' % i, i * 1.5, '=A%d*2' % i, 'zona'])
+    w.save(f); leer = lambda c='B1': openpyxl.load_workbook(f, data_only=True).active[c].value
+    def hasta(g, t=30):
+        fin = time.time() + t
+        while not g() and time.time() < fin: yield
+        assert g(), 'tardó demasiado'
+    n = len(v.paginas()); v.abrir_ruta(f); v.abrir_ruta(f); assert len(v.paginas()) == n, 'bloqueó al abrir'; yield from hasta(lambda: len(v.paginas()) > n); yield; p = v.pag
+    assert len(v.paginas()) == n + 1 and p.ruta == f and not p.modificado and p.sello == v._sello(f) and p.h['B9'].value == 'Producto 9' and not v.app.abriendo; captura(v, 'g-abierta')
+    # lo editado mientras se escribe no entra a la foto y la página sigue modificada; el segundo guardado espera su turno
+    p.escribir((1, 2), 'uno'); v.guardar(); assert p.trabajo == 'guardar' and v.titulo.get_subtitle() == 'Guardando…' and v.titulo.get_title().startswith('•'); p.escribir((1, 2), 'dos'); listo = []
+    yield from hasta(lambda: not p.trabajo); assert leer() == 'uno' and p.modificado and p.sello == v._sello(f) and leer('D7') == 14; v.guardar(); v.guardar(lambda: listo.append(1)); yield from hasta(lambda: listo and not p.trabajo); assert leer() == 'dos' and not p.modificado
+    # otro programa cambia el archivo mientras se escribe: no se pisa
+    escribir = guardado.Foto.escribir; seguir = threading.Event(); guardado.Foto.escribir = lambda s, r: (escribir(s, r), seguir.wait(20))
+    p.escribir((1, 2), 'tres'); v.autoguardar(p); assert p.trabajo; w['Sheet']['B1'] = 'ajeno'; w.save(f); seguir.set(); yield from hasta(lambda: not p.trabajo); assert leer() == 'ajeno' and p.modificado and p.pausa
+    v.guardar(); yield; q = v.get_visible_dialog(); assert 'cambió' in q.get_heading(); q.emit('response', 'si'); q.force_close(); yield from hasta(lambda: not p.trabajo and not p.modificado); assert leer() == 'tres' and not p.pausa
+    # si falla, avisa, el original sigue y la página queda modificada
+    def falla(s, r): raise OSError(28, 'No queda espacio')
+    guardado.Foto.escribir = falla; p.escribir((1, 2), 'cuatro'); v.guardar(); yield from hasta(lambda: not p.trabajo); assert p.modificado and leer() == 'tres' and not [x for x in os.listdir(tmp) if x.startswith('.oficina-')]
+    # la copia no alcanza para calcular: se guarda desde aquí
+    def pide(s, r): raise guardado.SoloAqui('x')
+    guardado.Foto.escribir = pide; v.guardar(); yield from hasta(lambda: not p.trabajo); assert not p.modificado and leer() == 'cuatro'
+    # copia de respaldo en otro hilo, sin tocar la página
+    guardado.Foto.escribir = escribir; p.escribir((1, 2), 'cinco'); v.respaldar(p); assert p.trabajo == 'borrador' and p.modificado and v.titulo.get_subtitle() != 'Guardando…'; yield from hasta(lambda: not p.trabajo)
+    c = os.path.join(v.app.borradores.propia, p.clave + '.xlsx'); assert p.con_copia and p.modificado and leer() == 'cuatro' and openpyxl.load_workbook(c).active['B1'].value == 'cinco' and os.stat(c).st_mode & 0o777 == 0o600
+    # cerrar espera a que termine
+    seguir.clear(); guardado.Foto.escribir = lambda s, r: (seguir.wait(20), escribir(s, r)); v.guardar(); v.tabs.close_page(v.tabs.get_page(p)); yield; yield; assert p.get_root() is v and p.trabajo; assert v._cerrar_ventana() is True
+    p.luego.pop('cerrar-ventana'); seguir.set(); yield from hasta(lambda: p.get_root() is None); assert leer() == 'cinco' and not os.path.exists(c) and not p.modificado; guardado.Foto.escribir = escribir
+    with open(f, 'r+b') as z: z.seek(os.path.getsize(f) // 2); z.write(b'basura' * 400)
+    n = len(v.paginas()); v.abrir_ruta(f); yield from hasta(lambda: not v.app.abriendo); assert len(v.paginas()) == n; yield
+    import gc; assert gc.isenabled()
+
 
 def P_ancla(*a):
     import graficas; return graficas.ancla(*a)
@@ -572,7 +721,7 @@ def P_ancla(*a):
 
 def pasos(v):
     yield; captura(v, '0-inicio')
-    partes = [teclear, como_docs, texto, word, hoja, herramientas, datos] + [diapositivas, laminas, objetos, vectores, orador, presentador, atajos, dialogos, autoguardado]
+    partes = [teclear, como_docs, texto, word, hoja, herramientas, datos] + [diapositivas, laminas, objetos, vectores, orador, presentador, atajos, angosta, dialogos, respaldo, grandes, autoguardado]
     solo = sys.argv[2:]; assert set(solo) <= {f.__name__ for f in partes}, solo
     for f in partes:
         if not solo or f.__name__ in solo: yield from f(v)
