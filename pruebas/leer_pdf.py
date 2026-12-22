@@ -38,20 +38,21 @@ def _mapa(cmap):
     return d
 
 
-def texto(ruta):
-    """Todo el texto del PDF, un trozo por renglón. No respeta el orden de las páginas."""
-    with open(ruta, 'rb') as f:
-        ob = _objetos(f.read())
+def _letras(ob):
     letras = {}
     for cabeza, _ in ob.values():
         for nombre, n in re.findall(rb'/(f-\d+-\d+) (\d+) 0 R', cabeza):
             fuente = ob[int(n)][0]
             u = re.search(rb'/ToUnicode (\d+) 0 R', fuente)
             letras[nombre] = (_mapa(ob[int(u[1])][1]) if u else None, 2 if b'/Type0' in fuente else 1)
+    return letras
+
+
+def _textos(flujos, letras):
     r = []
-    for _, flujo in ob.values():
+    for flujo in flujos:
         mapa, ancho = None, 1
-        for m in re.finditer(rb'/(f-\d+-\d+) \S+ Tf|(\[.*?\]\s*TJ|<\w+>\s*Tj|\((?:\\.|[^\\)])*\)\s*Tj)', flujo, re.S):
+        for m in re.finditer(rb'/(f-\d+-\d+) \S+ Tf|(\[(?:<\w*>|\((?:\\.|[^\\)])*\)|[^\]<(])*\]\s*TJ|<\w+>\s*Tj|\((?:\\.|[^\\)])*\)\s*Tj)', flujo, re.S):
             if m[1]:
                 mapa, ancho = letras.get(m[1], (None, 1))
                 continue
@@ -63,6 +64,47 @@ def texto(ruta):
                     t += (mapa or {}).get(n) or (chr(n) if mapa else bytes([n]).decode('cp1252', 'replace'))
             r.append(t)
     return '\n'.join(r)
+
+
+def _abrir(ruta):
+    with open(ruta, 'rb') as f:
+        return _objetos(f.read())
+
+
+def texto(ruta):
+    """Todo el texto del PDF, un trozo por renglón. No respeta el orden de las páginas."""
+    ob = _abrir(ruta)
+    return _textos([f for _, f in ob.values()], _letras(ob))
+
+
+def _hojas(ob):
+    arbol = next(c for c, _ in ob.values() if re.search(rb'/Type /Pages', c))
+    return [ob[int(n)][0] for n in re.findall(rb'(\d+) 0 R', re.search(rb'/Kids \[(.*?)\]', arbol, re.S)[1])]
+
+
+def paginas(ruta):
+    """El texto de cada página, en orden."""
+    ob = _abrir(ruta)
+    letras, r = _letras(ob), []
+    for c in _hojas(ob):
+        flujo, visto = ob[int(re.search(rb'/Contents (\d+) 0 R', c)[1])][1], set()
+        flujos = [flujo]
+        while flujos[len(visto):]:                 # y lo que dibuja con grupos aparte
+            f = flujos[len(visto)]
+            visto.add(len(visto))
+            flujos += [ob[int(n)][1] for n in re.findall(rb'/x(\d+) Do', f) if b'/Subtype /Form' in ob[int(n)][0]]
+        r.append(_textos(flujos, letras))
+    return r
+
+
+def tamanos(ruta):
+    """[(ancho, alto)] de las páginas, en puntos."""
+    return [tuple(float(x) for x in re.search(rb'/MediaBox \[\s*0 0 (\S+) (\S+?)\s*\]', c).groups()) for c in _hojas(_abrir(ruta))]
+
+
+def enlaces(ruta):
+    """Direcciones a las que llevan los enlaces."""
+    return [u.decode() for c, _ in _abrir(ruta).values() for u in re.findall(rb'/URI \((.*?)\)', c)]
 
 
 def imagenes(ruta):
