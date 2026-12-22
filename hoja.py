@@ -5,6 +5,7 @@ from comun import *
 from gi.repository import Gio, GLib, Pango
 import formulas as F
 import ayuda_formulas as A
+import estructura as E
 import graficas as G
 from openpyxl.comments import Comment
 from libro import MAXC, MAXF, Libro, MergedCell, NoSePuede, copy, letra, num_col, openpyxl
@@ -666,14 +667,8 @@ class Hoja(Pagina):
         p.set_child(caja(e, x)); p.connect('closed', lambda p: GLib.idle_add(lambda: p.unparent() and False)); p.popup()
 
     def renombrar(s, h, t):
-        v = h.title; com = "'" + t.replace("'", "''") + "'!"
-        for w in s.l.w.worksheets:
-            for x in w._cells.values():
-                if x.data_type == 'f' and isinstance(x._value, str):
-                    try: fs = F.fichas(x._value[1:])
-                    except F.NoSoportada: continue
-                    if any(k == 'ref' and (F.partir_ref(y)[1] or '').lower() == v.lower() for k, y in fs): x._value = '=' + ''.join(com + F.partir_ref(y)[2] if k == 'ref' and (F.partir_ref(y)[1] or '').lower() == v.lower() else y for k, y in fs)
-        h.title = t; s.l.viejos = {(t, *k[1:]) if k[0] == v else k: x for k, x in s.l.viejos.items()}; s.l.hechos.clear(); s.l.deshechos.clear(); s.cambiado(); s._pestanas()
+        E.renombrar(s.l, h, t)
+        s.l.hechos.clear(); s.l.deshechos.clear(); s.cambiado(); s._pestanas()
 
     def quitar_hoja(s, h):
         s.l.w.remove(h); s.l.hechos.clear(); s.l.deshechos.clear(); s.l.recalcular(); s.modificado = True
