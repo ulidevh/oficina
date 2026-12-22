@@ -528,8 +528,8 @@ class Hoja(Pagina):
     ext, nombre, icono = '.xlsx', 'Hoja de cálculo', 'oficina-hoja-symbolic'
     copiado = None                        # (texto, estados, rango, referencia débil al libro, cortado)
 
-    def __init__(s, ruta=None):
-        super().__init__(); s.l = Libro(ruta); s.h = s.l.w.active if s.l.w.active in s.l.w.worksheets and s.l.w.active.sheet_state == 'visible' else s.l.w.worksheets[0]
+    def __init__(s, ruta=None, libro=None):
+        super().__init__(); s.l = libro or Libro(ruta); s.h = s.l.w.active if s.l.w.active in s.l.w.worksheets and s.l.w.active.sheet_state == 'visible' else s.l.w.worksheets[0]
         s.ref = Gtk.Text(text='A1', width_chars=9, max_width_chars=9, tooltip_text='Celda; escribe otra y Enter para ir'); s.ref.add_css_class('numeric'); s.ref.add_css_class('nombre-celda'); s.ref.update_property([Gtk.AccessibleProperty.LABEL], ['Celda']); s.ref.connect('activate', lambda e: s.ir_a(e.get_text()))
         s.barra = Gtk.Text(hexpand=True, placeholder_text='Escribe un dato o una fórmula, p. ej. =SUMA(A1:A5)'); s.barra.update_property([Gtk.AccessibleProperty.LABEL], ['Contenido de la celda'])
         s.barra.connect('activate', lambda e: s._de_barra(1)); k = Gtk.EventControllerKey(); k.connect('key-pressed', s._tecla_barra); s.barra.add_controller(k)
