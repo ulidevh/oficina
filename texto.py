@@ -401,6 +401,16 @@ class Texto(Edicion, Pagina):
 
     def guardar(s, ruta): guardar_atomico(ruta, lambda f: s.doc.escribir(s.lineas(), f))
 
+    def pasos_pdf(s, ruta):
+        """El PDF por partes, desde el documento y no desde la vista: no importan el zoom, la ventana ni el tema."""
+        import pdf_texto
+        return pdf_texto.pasos(s.doc, s.lineas(), ruta, s.v.get_pango_context().get_font_map())
+
+    def a_pdf(s, ruta):
+        for _ in s.pasos_pdf(ruta):
+            pass
+
+
     # ----- edición -----
     def tocado(s, op):
         s._marcas = None; s._tecleo = bool(op) and op[0] == 'ins'; s.revisar(); s._esquema()

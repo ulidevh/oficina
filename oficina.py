@@ -285,7 +285,7 @@ class Ventana(Adw.ApplicationWindow):
         """True si falta LibreOffice, después de explicar cómo instalarlo."""
         if sistema.soffice(): return False
         como = 'Instálalo desde libreoffice.org en Aplicaciones.' if MAC else 'En Debian: sudo apt install libreoffice-writer libreoffice-calc'
-        s._preguntar('Falta LibreOffice', 'Oficina lo usa para pasar documentos y hojas a PDF y a otros formatos.\n\n' + como, [], lambda r: None)
+        s._preguntar('Falta LibreOffice', 'Oficina lo usa para pasar documentos y hojas a otros formatos.\n\n' + como, [], lambda r: None)
         return True
 
     def _abrir_csv(s, ruta):
@@ -634,41 +634,84 @@ class Ventana(Adw.ApplicationWindow):
         s._elegir(b + (' (copia)' if copia else '') + e, e.lower(), lambda f: s._escribir(p, f, al), p)
 
     def _a_pdf(s, p, al):
-        """Deja la página como PDF en un archivo temporal y llama al(ruta o None)."""
-        t = tempfile.mkdtemp(prefix='oficina-'); p.confirmar(); mod = p.modificado
-        try:
-            if hasattr(p, 'a_pdf'): f = os.path.join(t, 'doc.pdf'); p.a_pdf(f); al(f); return
-            f = os.path.join(t, 'doc' + p.ext); p.guardar(f); s._lo(f, 'pdf', al)
-        except Exception: traceback.print_exc(); al(None)
-        finally: p.modificado = mod; shutil.rmtree(t, ignore_errors=True) if hasattr(p, 'a_pdf') else GLib.timeout_add_seconds(200, lambda: shutil.rmtree(t, ignore_errors=True) and False)
+        """Deja la página como PDF en un archivo temporal y llama al(ruta); si algo falla o se cancela, lo dice aquí.
+        Lo largo se hace por partes, con el avance a la vista: mientras tanto la ventana responde pero no deja editar."""
+        p.confirmar()
+        t = tempfile.mkdtemp(prefix='oficina-'); f = os.path.join(t, 'doc.pdf')
+        dialogo = None
+        apagadas = [a for a in s.list_actions() if s.get_action_enabled(a)]
+
+        def acabar(error=None, cancelado=False):
+            if dialogo:
+                for a in apagadas: s.lookup_action(a).set_enabled(True)
+                s._titulos(); dialogo.force_close()
+            try:
+                if cancelado: s.avisar('PDF cancelado')
+                elif error is not None: s._mal_pdf(error)
+                else: al(f)
+            finally: shutil.rmtree(t, ignore_errors=True)
+
+        def avanza(hasta):
+            """Trabaja hasta esa hora. Devuelve (sigue, avance)."""
+            n = None
+            while time.monotonic() < hasta:
+                try: n = next(pasos)
+                except StopIteration: acabar(); return False, n
+                except Exception as e: traceback.print_exc(); acabar(e); return False, n
+            return True, n
+        try: pasos = p.pasos_pdf(f) if hasattr(p, 'pasos_pdf') else iter([p.a_pdf(f)])
+        except Exception as e: traceback.print_exc(); return acabar(e)
+        if not avanza(time.monotonic() + .4)[0]: return
+        barra = Gtk.ProgressBar(show_text=True, text='Acomodando…')
+        dialogo = Adw.AlertDialog(heading='Creando el PDF', extra_child=barra); dialogo.add_response('no', 'Cancelar'); dialogo.set_close_response('no')
+        cancelado = []; dialogo.connect('response', lambda *_: cancelado.append(True)); dialogo.present(s)
+        for a in apagadas: s.lookup_action(a).set_enabled(False)          # los atajos no pasan por el diálogo
+
+        turno = {'cuadro': True, 'hora': 0}
+        barra.add_tick_callback(lambda *_: turno.update(cuadro=True) or True)
+
+        def tanda():
+            if not turno['cuadro'] and time.monotonic() < turno['hora'] + .12: return True        # primero que se dibuje; minimizada no hay cuadros
+            if s.cerrada: pasos.close(); shutil.rmtree(t, ignore_errors=True); return False
+            if cancelado: pasos.close(); acabar(cancelado=True); return False
+            sigue, n = avanza(time.monotonic() + .03)
+            if not sigue: return False
+            turno.update(cuadro=False, hora=time.monotonic())
+            if n and n[1]: barra.set_fraction(n[0] / n[1]); barra.set_text('Página %d de %d' % n)
+            elif n and n[0]: barra.pulse(); barra.set_text('Acomodando… %d páginas' % n[0])
+            else: barra.pulse()
+            return True
+        GLib.timeout_add(4, tanda)
+
+    def _mal_pdf(s, e):
+        import pdf
+        t = (e.strerror or str(e)) if isinstance(e, OSError) else 'A este equipo le falta una parte de GTK: %s.' % e if isinstance(e, pdf.SinVectores) else 'Algo de este archivo no se pudo dibujar (%s).' % type(e).__name__
+        s._preguntar('No se pudo crear el PDF', t, [], lambda r: None)
 
     def pdf(s):
-        if not hasattr(s.pag, 'a_pdf') and s._falta_lo(): return
         p = s.pag; p.confirmar(); b = os.path.splitext(s._nombre(p))[0]
         def al(destino):
             def fin(r):
-                try:
-                    if r: guardar_atomico(destino, lambda x: shutil.copyfile(r, x))
-                    s.avisar('PDF guardado' if r else 'No se pudo crear el PDF')
+                try: guardar_atomico(destino, lambda x: shutil.copyfile(r, x)); s.avisar('PDF guardado')
                 except OSError as e: s.avisar('No se pudo guardar: ' + (e.strerror or str(e)))
-            s.avisar('Creando el PDF…'); s._a_pdf(p, fin)
+            s._a_pdf(p, fin)
         s._elegir(b + '.pdf', '.pdf', al, p)
 
     def imprimir(s):
-        p = s.pag; s.avisar('Preparando para imprimir…')
+        p = s.pag
         def fin(r):
-            if not r: return s.avisar('No se pudo preparar la impresión')
             fd, f = tempfile.mkstemp(prefix='oficina-', suffix='.pdf'); os.close(fd); shutil.copyfile(r, f)      # el diálogo lo lee después
+            def quitar(segundos): GLib.timeout_add_seconds(segundos, lambda: (os.path.exists(f) and os.unlink(f)) and False)
             if MAC:
                 if sistema.abrir_vista_previa(f): s.avisar('Imprime desde Vista Previa con ⌘P')
                 else: s.avisar('No se pudo abrir Vista Previa')
-                GLib.timeout_add_seconds(3600, lambda: (os.path.exists(f) and os.unlink(f)) and False); return
-            def listo(d, res):
-                try: d.print_file_finish(res)
-                except GLib.Error as e:
-                    if not e.matches(Gtk.dialog_error_quark(), Gtk.DialogError.DISMISSED) and not e.matches(Gtk.dialog_error_quark(), Gtk.DialogError.CANCELLED): s.avisar('No se pudo imprimir')
-                finally: GLib.timeout_add_seconds(60, lambda: (os.path.exists(f) and os.unlink(f)) and False)
-            Gtk.PrintDialog(title='Imprimir «%s»' % s._nombre(p)).print_file(s, None, Gio.File.new_for_path(f), None, listo)
+                return quitar(3600)
+            def al(como, motivo):
+                quitar(60)
+                if como == 'listo': s.avisar('Enviado a imprimir')
+                elif como == 'error': s._preguntar('No se pudo imprimir', (motivo + '\n\n' if motivo else '') + 'Puedes guardarlo como PDF e imprimirlo desde otro programa.', [('pdf', 'Guardar como PDF…', 1)], lambda r: s.pdf() if r == 'pdf' and s.pag else None)
+            try: elegir.imprimir(s, 'Imprimir «%s»' % s._nombre(p), f, al)
+            except Exception as e: traceback.print_exc(); al('error', str(e))
         s._a_pdf(p, fin)
 
     # ----- cerrar -----
